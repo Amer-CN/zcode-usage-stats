@@ -39,6 +39,19 @@ const { pathToFileURL } = require('node:url');
     assert.equal(pickLatest([]), null);
   });
 
+  check('atom 兜底：从 tags.atom 里认出版本，忽略 feed 标题和其它链接', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Tags from zcode-usage-stats</title>
+  <entry><title>v0.2.1</title><link href="https://github.com/x/y/releases/tag/v0.2.1"/></entry>
+  <entry><title>v0.2.0</title></entry>
+  <entry><title>友链</title></entry>
+</feed>`;
+    assert.equal(core.pickLatestFromAtom(xml), '0.2.1');
+    assert.equal(core.pickLatestFromAtom(''), null);
+    assert.equal(core.pickLatestFromAtom('<feed><title>Tags from x</title></feed>'), null);
+  });
+
   check('缓存新鲜度：6 小时', () => {
     assert.equal(VERSION_TTL_MS, 6 * 60 * 60 * 1000);
     assert.equal(isFresh(Date.now() - 1000, Date.now()), true);

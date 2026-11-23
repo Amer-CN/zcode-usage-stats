@@ -217,12 +217,30 @@ function totalsOf(data) {
   assert.equal(fetchCount, 1, "缓存期内不重复联网");
   assert.equal(JSON.parse(v2.body).latest, "0.2.0");
 
-  globalThis.fetch = async () => { throw new Error("offline"); };
+  // API 被限流（未登录配额按 IP 算）→ 退到 tags.atom，同一次请求内换源
+  const ATOM = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"><title>Tags from zcode-usage-stats</title>
+<entry><title>v0.2.1</title></entry><entry><title>v0.2.0</title></entry></feed>`;
+  let atomHits = 0;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("api.github.com")) return { ok: false, status: 403, json: async () => ({}) };
+    atomHits += 1;
+    return { ok: true, status: 200, text: async () => ATOM };
+  };
   const v3 = makeRes();
   await versionRoute.handler({ url: "/api/usage-stats/version?refresh=1", headers: {} }, v3);
   const info3 = JSON.parse(v3.body);
-  assert.equal(info3.ok, true, "联网失败仍然回 200，不让前端报错");
-  assert.match(info3.error, /offline/, "错误原因保留给诊断");
+  assert.equal(info3.latest, "0.2.1", "API 限流时用 atom 兜底");
+  assert.equal(info3.source, "tags-atom");
+  assert.equal(atomHits, 1);
+
+  // 两个源都失败：仍然回 200、带上错误原因，不把前端搞崩
+  globalThis.fetch = async () => { throw new Error("offline"); };
+  const v4 = makeRes();
+  await versionRoute.handler({ url: "/api/usage-stats/version?refresh=1", headers: {} }, v4);
+  const info4 = JSON.parse(v4.body);
+  assert.equal(info4.ok, true, "联网失败仍然回 200，不让前端报错");
+  assert.match(info4.error, /offline/, "错误原因保留给诊断");
   globalThis.fetch = realFetch;
 
   fs.rmSync(TMP, { recursive: true, force: true });
