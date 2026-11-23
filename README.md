@@ -200,7 +200,11 @@ node tests/host-scan.cjs
 
 宿主侧改动需要重启 DSH 进程才会生效（前端 `lib/client.js` 是热更新，刷新页面即可）。`tests/host-scan.cjs` 用合成会话覆盖多帧 zstd、v3/v4 去重、增量重读、半帧容错与超时续扫。
 
-> 发布新版本时记得同步 `plugin-market.json` 里对应版本的 `version` 与 `publishTimestamp`，否则「发现」市场仍会指向旧版本。
+> **发版用脚本，别手改**：`node scripts/release.mjs 0.2.1` —— 它会跑两套门禁、改版本号、提交、
+> 把 `plugin-market.json` 指向新的 release commit 并打 tag，最后把 push 命令打出来。
+> 三条硬规则它都替你盯着：**工作区要干净**、**索引必须指向 release commit**、
+> **只推 main 不推 tag，已装用户就永远看不到这一版**（更新检查读的是 tag）。
+> 先看一遍要做什么可以加 `--dry-run`。
 
 > 提 PR 请改 `build/` 下的源文件，并在描述里附上 `bash tests/acceptance.sh` 的输出。
 

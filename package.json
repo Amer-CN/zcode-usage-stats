@@ -25,7 +25,8 @@
   ],
   "scripts": {
     "pack": "npm pack",
-    "test": "node tests/host-scan.cjs"
+    "test": "node tests/host-scan.cjs",
+    "release": "node scripts/release.mjs"
   },
   "keywords": [
     "dsh",
