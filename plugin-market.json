@@ -43,7 +43,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/Amer-CN/zcode-usage-stats.git",
-            "commit": "afb7c7088378829d7f2e1cd8224d313e2e4688b2"
+            "commit": "6737e70684987b8430ce69cc17569ede234a2858"
           },
           "engines": {
             "dsh": ">=0.2.1-rc.1"
