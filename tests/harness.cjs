@@ -88,7 +88,8 @@ function synthetic() {
     ok: true, generatedAt: new Date(today.getTime() + 9 * 3600000 + 30 * 60000).getTime(),
     sessionCount: days.length * 2, messageCount: days.reduce((a, d) => a + d.turns, 0) * 3,
     dayCount: days.length, currentStreak: 0,
-    summary: { totalTokens: grandTotal, peakDayTokens: peak, longestSessionMs: 0, currentStreak: 0, longestStreak: 0 },
+    // 合成数据也要有像样的连续/时长，否则预览里「0 分 / 0 天」看着像坏了
+    summary: { totalTokens: grandTotal, peakDayTokens: peak, longestSessionMs: 3 * 3600000 + 42 * 60000, currentStreak: 4, longestStreak: 12 },
     grandTotal,
     topModel: top ? { name: top.model, color: top.color, tokens: top.total, percent: grandTotal > 0 ? Math.round((top.total / grandTotal) * 100) : 0 } : null,
     totals, days, warnings: [],
