@@ -941,7 +941,7 @@ window.__ModuleLoader__.load({
 					element("div", { className: "ust-meta" },
 						loading ? "正在重新扫描全部会话…" : (data.generatedAt ? "数据更新于 " + fmtClock(data.generatedAt) : ""),
 						version && version.current
-							? element("span", { className: "ust-ver", title: "zcode-usage-stats v" + version.current + " · 检查更新" }, "v" + version.current)
+							? element("span", { className: "ust-ver", title: "当前版本 zcode-usage-stats v" + version.current }, "v" + version.current)
 							: null,
 					),
 					element("button", {
