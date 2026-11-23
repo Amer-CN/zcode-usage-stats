@@ -54,9 +54,14 @@ body[data-ds-dark-theme] .ust-root {
 .ust-root svg text { font-family: inherit; font-variant-numeric: tabular-nums; }
 
 /* ── 整页容器（左侧栏入口 → main 全局面板）────────────────
-   设置面板时代内容宽约 410px，图表铺不开；搬到 main 后按整页排版：
-   指标一整行、热力图整幅、趋势与环图左右并排（≥900px，见 .ust-analysis）。 */
-.ust-page { max-width: 1240px; margin: 0 auto; padding: 24px 28px 44px; min-height: 100%; }
+   main 座位只给位置、不给滚动容器（同 free-search 的 .dshfs-page）：占位方自己
+   撑满高度并在内部滚动，否则「全部」这类长内容会被直接裁掉、页面滚不动。
+   横向仍按 1240 的版心居中：padding 用 max(28px, (100% - 1184px) / 2)，
+   这样滚动条留在窗口右边缘，而不是漂在版心边上。 */
+.ust-page {
+	height: 100%; min-height: 0; overflow-y: auto;
+	padding: 24px max(28px, calc((100% - 1184px) / 2)) 44px;
+}
 
 /* ── 侧栏图标上的更新圆点（画在 viewBox 内，不依赖外层定位） ── */
 .ust-nav-badge { fill: #E5484D; }

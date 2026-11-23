@@ -47,4 +47,13 @@ check('整页容器使用 .ust-page（padding / max-width 由 layout.cjs 统一�
   assert.match(client, /className: "ust-root ust-page"/);
 });
 
+check('整页自己撑满高度并滚动（main 座位不给滚动容器）', () => {
+  const css = fs.readFileSync(path.join(root, 'build', 'panel.css'), 'utf8');
+  const block = /\.ust-page\s*\{([^}]*)\}/.exec(css);
+  assert.ok(block, '.ust-page 规则存在');
+  assert.match(block[1], /height:\s*100%/, '高度撑满座位');
+  assert.match(block[1], /min-height:\s*0/, '允许在 flex 里收缩');
+  assert.match(block[1], /overflow-y:\s*auto/, '内容超高时自己滚动');
+});
+
 console.log(`OK: ${checks} sidebar checks passed`);
