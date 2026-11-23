@@ -8,7 +8,7 @@
 
 [![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&size=19&pause=1200&color=1D5FD0&center=true&vCenter=true&width=620&lines=%E5%85%A8%E5%8E%86%E5%8F%B2%E4%BC%9A%E8%AF%9D%E6%9C%AC%E5%9C%B0%E6%89%AB%E6%8F%8F%EF%BC%8C%E4%B8%80%E7%9C%BC%E7%9C%8B%E6%87%82%20Token%20%E8%8A%B1%E5%9C%A8%E5%93%AA;%E7%94%A8%E9%87%8F%E8%B6%8B%E5%8A%BF%20%C3%97%20%E6%A8%A1%E5%9E%8B%E4%BB%AA%E8%A1%A8%E7%9B%98%20%C3%97%20%E6%B4%BB%E8%B7%83%E7%83%AD%E5%8A%9B%E5%9B%BE;%E7%BA%AF%E6%9C%AC%E5%9C%B0%E7%BB%9F%E8%AE%A1%20%C2%B7%20%E4%B8%8D%E4%B8%8A%E4%BC%A0%20%C2%B7%20%E9%9B%B6%E5%9B%BE%E8%A1%A8%E5%BA%93%E4%BE%9D%E8%B5%96)](https://git.io/typing-svg)
 
-[![Version](https://img.shields.io/badge/Version-v0.1.4-1D5FD0?style=for-the-badge)](#-版本历史)
+[![Version](https://img.shields.io/badge/Version-v0.2.0-1D5FD0?style=for-the-badge)](#-版本历史)
 [![DSH Plugin](https://img.shields.io/badge/DSH-Plugin-0E7C86?style=for-the-badge)](#-安装)
 [![图表](https://img.shields.io/badge/图表-手写SVG-F59E0B?style=for-the-badge)](#-设计与实现)
 [![License](https://img.shields.io/badge/License-MIT-10B981?style=for-the-badge)](#-许可与致谢)
@@ -17,7 +17,7 @@
 
 ---
 
-一个装进 DSH 设置页的「Token 记账本」。扫描 `~/.dsh` 下的全历史会话，把每一枚 token 按天、按小时、按模型算清楚：今天写了多少、哪个模型最费、哪天是巅峰。**纯本地扫描、本地聚合、本地渲染**——数据不出本机。
+一个装进 DSH **左侧栏**的「Token 记账本」。扫描 `~/.dsh` 下的全历史会话，把每一枚 token 按天、按小时、按模型算清楚：今天写了多少、哪个模型最费、哪天是巅峰。**纯本地扫描、本地聚合、本地渲染**——数据不出本机（只有更新检查会向 GitHub 查一次版本号）。
 
 > ⚠️ 非官方社区插件，与 DeepSeek / ZCode 无关联。"zcode" 仅为致敬对象与包名沿用。
 
@@ -27,15 +27,19 @@
 |:---:|:---:|
 | <img src="assets/usage-stats.png" width="400" alt="浅色主题"> | <img src="assets/usage-stats2.png" width="400" alt="深色主题"> |
 
+> 截图为 0.1.4 设置面板里的样子；0.2.0 起改为左侧栏整页，图表横向空间更大（同一套配色与图表）。
+
 ## ✨ 功能特性
 
 | 模块 | 说明 |
 |------|------|
+| 🧭 **左侧栏入口** | 0.2.0 起不占设置面板：左侧栏一行「使用统计」，点开是占满对话区的整页，图表铺得开；图标右上角小圆点 = 有新版本 |
 | 📅 **时间范围** | 今天 / 昨天 / 近 7 天 / 近 30 天 / 本月 / 上月 / 全部 / 自定义区间（起止自动校验防倒序） |
 | 🔥 **活跃分布** | 日历点阵热力图：一格一天，点面积 = 当日 Token（sqrt 换算）；每日 / 每周 / 累计三档分桶；峰值日虚线圈标注 |
 | 📈 **用量趋势** | 一条线一个模型，圆点 = 当期用量，峰值直接标数；悬停看各模型分项，图例可点击显隐 |
 | 🍩 **模型用量** | 刻度环仪表盘：100 刻 = 100%，每 10 刻一枚锚点；扇形命中区悬停查看模型明细；模型超过 6 个自动并「其他」防撞色 |
 | 🧮 **顶部指标** | 累计 Token / 单日峰值 / 最长会话时长 / 当前连续天数 / 最长连续天数 |
+| 🔄 **版本与更新** | 页脚显示当前版本；有新版本时给出「vX.Y.Z 可用」和一句可复制的更新指令（丢给 DSH 里的 AI 就能升），不联网打扰、失败静默 |
 | ♿ **无障碍与体验** | WCAG AA 对比度（明暗双主题逐项核算）、`prefers-reduced-motion` 降级、透明命中层让小点也轻松悬停、深浅主题跟随 DSH |
 
 ## 📦 安装
@@ -47,13 +51,13 @@ dsh plugin --profile web add zcode-usage-stats
 ```
 
 > 或从 GitHub 源安装：`dsh plugin --profile web add github:Amer-CN/zcode-usage-stats`。
-> 0.1.2 起要求 DSH `>= 0.2.1-rc.1`；0.1.4 已在 DSH 0.2.2-rc.3 桌面版实测通过。
+> 0.1.2 起要求 DSH `>= 0.2.1-rc.1`；0.2.0 已在 DSH 0.2.2-rc.5 桌面版实测通过。
 >
-> npm 官方源当前 `latest = 0.1.2`；**0.1.3 及以后只在 GitHub 源提供**（导航图标、插件列表展示信息、0.2.2-rc.3 复核）。
+> npm 官方源当前 `latest = 0.1.2`；**0.1.3 及以后只在 GitHub 源提供**（左侧栏入口、版本与更新检查、0.2.2-rc.5 复核）。
 > 国内镜像可能晚于 npm 官方源同步；若装到旧版，可临时把 `npm_config_registry`
 > 指向 `https://registry.npmjs.org/`，或改用 GitHub 源。
 
-安装后重启 DSH 进程，打开 **设置 → 使用统计** 即可看到统计页面。
+安装后重启 DSH 进程，**左侧栏 → 使用统计** 即可打开（设置页里不再有这个分区）。
 
 ### 通过插件市场「发现」安装（可选）
 
@@ -73,9 +77,13 @@ https://raw.githubusercontent.com/Amer-CN/zcode-usage-stats/main/plugin-market.j
 
 ## 🚀 使用
 
+- 左侧栏点「使用统计」打开整页；再点一次别的会话就回到对话。
 - 顶部切换时间范围；**「全部」**显示自使用以来的所有数据。
 - 趋势图悬停查看各模型分项，点击图例显隐对应模型。
 - **「刷新」**强制重新扫描全部会话。
+- 页脚显示当前版本（如 `v0.2.0`）。仓库打了新 tag 之后，侧栏图标会出现小圆点、页脚出现「vX.Y.Z 可用」：
+  **「复制更新指令」**复制出一句话（「我的 DSH 里装了 zcode-usage-stats 插件，帮我把它更新到 vX.Y.Z…」），
+  贴给 DSH 里的 AI 让它帮你升即可。本插件不做一键更新。
 
 ## ⚙️ 工作原理
 
@@ -87,9 +95,10 @@ https://raw.githubusercontent.com/Amer-CN/zcode-usage-stats/main/plugin-market.j
         │                      └─ 按会话文件 size+mtime 增量，只重读追加过的会话
         ▼
 GET /api/usage-stats（过宿主信任栅栏：Host/Origin + cookie）
+GET /api/usage-stats/version ──► GitHub tags（6 小时缓存；离线/限流静默失败）
         │
         ▼
-设置页前端：手写 SVG 按实测容器宽度 1:1 出图
+左侧栏整页前端：手写 SVG 按实测容器宽度 1:1 出图
 ```
 
 ## 🎨 设计与实现
@@ -98,10 +107,10 @@ GET /api/usage-stats（过宿主信任栅栏：Host/Origin + cookie）
 |--------|------|
 | **图表** | 手写 SVG（日历点阵 / 发丝折线 / 刻度环），零运行时图表库依赖 |
 | **配色** | 自研双轨色板：类目色 6 个跨色相承载模型身份，序数色单色相明度阶承载用量大小；两套主题均满足 WCAG AA，类目色两两色距核算保证一眼可分 |
-| **排版** | 固定 px 字阶 + 4 的倍数间距阶梯；图表按 ResizeObserver 实测容器宽度 1:1 出图，不做等比缩放，字号真实可读 |
+| **排版** | 整页布局（`.ust-page` 最大 1240px）：指标一行六格、热力图整幅、环图与模型清单左右并排；固定 px 字阶 + 4 的倍数间距阶梯；图表按 ResizeObserver 实测容器宽度 1:1 出图，不做等比缩放，字号真实可读 |
 | **命中区** | 视觉元素不绑事件：热力图逐格透明矩形、刻度环整圈扇形 path，悬停不闪烁 |
 | **服务端** | 直接读取会话日志并逐帧解压 zstd（Electron 自带 zstd 只解第一帧，故自行切帧）；按文件 size+mtime 增量，冷扫描 20–30s、增量刷新 <2s；内存 + 磁盘双层缓存，SWR 过期后台刷新 |
-| **安全** | `/api/usage-stats` 自行通过宿主 `connection.requestRejection` 信任栅栏鉴权 |
+| **安全** | `/api/usage-stats` 与 `/api/usage-stats/version` 都自行通过宿主 `connection.requestRejection` 信任栅栏鉴权 |
 
 ## 🔢 数据口径
 
@@ -114,8 +123,9 @@ GET /api/usage-stats（过宿主信任栅栏：Host/Origin + cookie）
 
 ## 🤝 兼容性
 
-- 面向 DSH `>= 0.2.1-rc.1`（已在 `0.2.1-rc.3`、`0.2.2-rc.1`、`0.2.2-rc.3` 桌面版验证）；`package.json` 的 `engines.dsh` 由宿主按「预发布也参与比较」的 SemVer 判定。
-- 0.2.2 起设置导航新增 `settings.section.icon` 座位：本插件会给「使用统计」贡献自己的图标；旧版没有该座位时静默跳过，不影响加载。
+- 面向 DSH `>= 0.2.1-rc.1`（已在 `0.2.1-rc.3`、`0.2.2-rc.1`、`0.2.2-rc.3`、`0.2.2-rc.4`、`0.2.2-rc.5` 桌面版验证）；`package.json` 的 `engines.dsh` 由宿主按「预发布也参与比较」的 SemVer 判定。
+- 0.2.0 起入口改为左侧栏：注册 `sidebar.panellist`（`id = dsh-usage-stats`，图标 + 名称）与同名 `main` 整页 key；旧版没有这两个座位时回调不执行，静默不出现，不影响 DSH 启动。
+- 更新检查读 GitHub tags（`api.github.com/repos/Amer-CN/zcode-usage-stats/tags`），只认稳定版 tag（`-rc.x` 不上报），6 小时缓存、失败 30 分钟后重试；离线环境下只是不显示更新条。
 - `locale/*.json`（`meta.title` / `meta.description`）与 `icon.svg` 供插件列表与市场读取展示信息，不需要激活插件。
 - 依赖宿主提供的 `webServer`、`connection` 服务；会话数据直接读 `$DSH_HOME/sessions`（默认 `~/.dsh/sessions`）。
 - 扫描用 `worker_threads` 并发（默认 CPU−1、封顶 4）：`USAGE_STATS_WORKERS=<n>` 改线程数，`USAGE_STATS_NO_WORKERS=1` 退回主线程。线程起不来会自动回退，不影响出数。
@@ -147,15 +157,19 @@ zcode-usage-stats/
 │   ├── panel.css         # 前端真源：样式与配色变量
 │   └── assemble.cjs      # 合成脚本：body.js + panel.css → client.new.js
 ├── tests/
-│   ├── acceptance.sh     # 前端验收门禁：15 项检查（一条命令跑完）
-│   ├── harness.cjs       # 渲染挂具：模拟容器宽度渲染出预览 HTML
-│   ├── assert.cjs        # 几何断言：三张图的尺寸/可读性
+│   ├── acceptance.sh     # 前端验收门禁：26 项检查（一条命令跑完）
+│   ├── harness.cjs       # 渲染挂具：按窗口宽度渲染出预览 HTML（默认合成数据）
+│   ├── assert.cjs        # 几何断言：三张图的尺寸/可读性（320→1280 五档）
 │   ├── contrast.cjs      # WCAG 对比度核算（明暗两套）
 │   ├── preset-conformance.cjs  # custom 色板合规校验
-│   ├── host-scan.cjs     # 宿主侧回归：多帧 zstd / 增量 / 去重 / 超时续扫
+│   ├── slots.cjs         # 侧栏入口 / main 整页 / 不再占用设置页 的构建产物契约
+│   ├── version-core.cjs  # 版本比较、取最高 tag、缓存新鲜度、更新指令
+│   ├── layout.cjs        # 预览与断言共用的宽度换算（页面 padding / max-width）
+│   ├── host-scan.cjs     # 宿主侧回归：多帧 zstd / 增量 / 去重 / 超时续扫 / 版本路由
 │   └── preview-*.html    # 渲染产物（gitignore）
 └── lib/
-    ├── index.mjs         # 宿主侧：读取会话日志 + 增量聚合 + 双层缓存 + API
+    ├── index.mjs         # 宿主侧：读取会话日志 + 增量聚合 + 双层缓存 + API + 版本路由
+    ├── version-core.mjs  # 版本比较与更新判定（纯函数，宿主与测试共用）
     └── client.js         # 前端合成产物（勿直接编辑，见「从源码构建」）
 ```
 
@@ -173,14 +187,16 @@ node build/assemble.cjs
 # 3. 用合成结果覆盖部署文件
 cp build/client.new.js lib/client.js
 
-# 4. 前端验收（15 项必须全过）
+# 4. 前端验收（26 项必须全过）
 bash tests/acceptance.sh
 
 # 5. 宿主侧回归（Node 24 / Electron 运行时均可）
 node tests/host-scan.cjs
 ```
 
-验收脚本会按真实面板宽度渲染出预览 HTML（`tests/preview-*.html`）并跑几何断言、WCAG 对比度与色板合规检查。默认读取本机 `~/.dsh` 下的用量缓存；可用 `USAGE_CACHE=/path/to/cache.json bash tests/acceptance.sh` 指定其它缓存，缓存不可用时自动改用内置合成数据。
+验收脚本会按窗口宽度（320 / 410 / 620 / 900 / 1280）渲染出预览 HTML（`tests/preview-*.html`）并跑几何断言、WCAG 对比度与色板合规检查。
+**默认使用内置合成数据**，所以同一个 commit 在任何机器上结果一致；要用真实数据复核，显式传
+`USAGE_CACHE=/path/to/usage-stats-cache.json bash tests/acceptance.sh`。
 
 宿主侧改动需要重启 DSH 进程才会生效（前端 `lib/client.js` 是热更新，刷新页面即可）。`tests/host-scan.cjs` 用合成会话覆盖多帧 zstd、v3/v4 去重、增量重读、半帧容错与超时续扫。
 
@@ -191,10 +207,11 @@ node tests/host-scan.cjs
 ## 📜 版本历史
 
 <details>
-<summary><b>当前 v0.1.4</b>（2026-11-14）· DSH 0.2.2-rc.3 复核</summary>
+<summary><b>当前 v0.2.0</b>（2026-11-23）· 搬到左侧栏 + 版本号与更新检查</summary>
 
 | 版本 | 内容 |
 |------|------|
+| v0.2.0 | ① **入口搬家**：从设置面板（内容宽约 410px，图表挤）搬到左侧栏 `sidebar.panellist` + `main` 整页（`id = dsh-usage-stats`），设置页分区删除；页面最大 1240px，指标一行六格、热力图整幅、环图与模型清单左右并排，窄窗口自动堆叠。② **版本号 + 更新检查**：新增宿主路由 `GET /api/usage-stats/version`，读 GitHub tags（仓库无 Release、npm 停在 0.1.2）、6 小时缓存、失败 30 分钟重试、离线静默；页脚显示 `v0.2.0`，有新版本时出「vX.Y.Z 可用 · 复制更新指令」+ 侧栏图标小圆点，指令是一句可直接丢给 DSH 里 AI 的话（不做一键更新）。③ **DSH 0.2.2-rc.5 复核**：rc.3→rc.4→rc.5 两份升级指引只涉及 LLM 拒答码与网页搜索提供方，插件用到的 `webServer` 精确路由 / `connection.requestRejection` / `profileContext` / `slots` 均未变；真机 1656 会话、63 天、零读取失败，兼容性声明补 rc.4 / rc.5。④ **门禁修复**：`tests/harness.cjs` 此前默认读本机 `~/.dsh/profiles/web/usage-stats-cache.json`，一份 25 天前的旧缓存让 15 项验收只剩 8 项通过；现在默认用合成数据（真实数据要显式 `USAGE_CACHE`），并把热力图「峰值标注圈」从数据点半径断言里拆出来单独断言；新增 `tests/slots.cjs`、`tests/version-core.cjs`、`tests/layout.cjs`，验收从 15 项扩到 26 项（几何断言覆盖 320–1280 五档）|
 | v0.1.4 | ① 复核 DSH 0.2.2-rc.3：`v0.2.2-rc.1` 升级指南 25 条无一命中本插件（会话 v4 日志、`webServer` 精确路由、`connection.requestRejection`、`settings.section` / `.icon` 座位均未变），装载器 `usage-stats` 条目 `active`，真机 1570 会话 0 读取失败。② 扫描提速：解析实现拆到 `lib/scan-core.mjs`，「读文件+解压+解析」搬进 worker 线程池（默认 CPU−1、封顶 4，`USAGE_STATS_WORKERS` 可覆盖，`USAGE_STATS_NO_WORKERS=1` 关掉），JSON.parse 前按事件类型字面量预过滤；冷扫描 **42.7s → 23.0s**（1560 会话 / 887MB 压缩 / 3.45GB 解压量）。③ 首屏不再干等：无缓存时立刻回 `pending` + 扫描进度，前端轮询填充，**首屏响应 42.7s → 1ms**，刷新按钮同样走轮询 |
 | v0.1.3 | 复核 DSH 0.2.2-rc.1：宿主服务（`webServer` 精确路由 / `connection.requestRejection` / `profileContext`）、客户端模块与 `settings.section` 座位、会话 v4 日志格式均无破坏性变更，实测全量 1504 个会话 0 读取失败；新增 `settings.section.icon` 导航图标（0.2.2 新座位，旧版自动跳过）；补充 `locale/*.json` 展示元数据与 `icon.svg`，插件列表不再回退成包名和默认图；兼容性声明补 `0.2.2-rc.1`。npm 官方源停在 0.1.2，0.1.3 以 GitHub tag `v0.1.3` 发布 |
 | v0.1.2 | 适配 DSH 0.2.1-rc.3：宿主侧改为直接读取会话日志并逐帧解压多帧 zstd（Electron 只解首帧会导致数据为空/超时），按文件 size+mtime 增量扫描；修复 1400+ 会话时 60s 超时只回传约 10% 数据、缓存停在旧日期的问题；模型归属改用 `message.source.model`；v3/v4 迁移残留去重；热力图改为分位分档并修正低档点色/最小半径，避免真实数据下热力图看起来全空；npm 0.1.2 发布并附 DSH「发现」市场索引 |

@@ -79,9 +79,9 @@ writeZstd(path.join(S1, "session.v3.jsonl.zstd"), sessionLines({ ...s1Header, ve
 // .bak 文件必须被忽略
 writeZstd(path.join(S1, "session.v4.jsonl.zstd.bak-20260101"), sessionLines(s1Header, s1Events));
 
-let route = null;
+const routes = new Map();
 const ctx = {
-  webServer: { register(r) { route = r; } },
+  webServer: { register(r) { routes.set(r.path, r); } },
   connection: { requestRejection() { return undefined; } },
   get(name) { return name === "profileContext" ? { name: "test", dir: PROFILE } : null; },
 };
@@ -97,6 +97,7 @@ function makeRes() {
 }
 
 async function query(search = "") {
+  const route = routes.get("/api/usage-stats");
   // 首次扫描/强制刷新现在先回 pending，前端轮询取结果；这里按同样方式等结果
   for (let attempt = 0; attempt < 200; attempt++) {
     const res = makeRes();
@@ -119,9 +120,10 @@ function totalsOf(data) {
   const { pathToFileURL } = require("node:url");
   const mod = await import(pathToFileURL(path.join(__dirname, "..", "lib", "index.mjs")).href);
   mod.apply(ctx);
-  assert.ok(route, "注册了 /api/usage-stats 路由");
-  assert.equal(route.kind, "exact");
-  assert.equal(route.path, "/api/usage-stats");
+  assert.ok(routes.get("/api/usage-stats"), "注册了 /api/usage-stats 路由");
+  assert.equal(routes.get("/api/usage-stats").kind, "exact");
+  assert.equal(routes.get("/api/usage-stats").path, "/api/usage-stats");
+  assert.ok(routes.get("/api/usage-stats/version"), "注册了 /api/usage-stats/version 路由");
 
   // 首次：全量扫描
   const first = await query("?refresh=1");
@@ -187,6 +189,41 @@ function totalsOf(data) {
   const cache = JSON.parse(fs.readFileSync(path.join(CACHE, "usage-stats-cache.json"), "utf8"));
   assert.equal(cache.schemaVersion, 3);
   assert.equal(cache.grandTotal, 25);
+
+  // ---- 版本路由：查 tag / 跳过预发布 / 命中缓存不重复联网 ----
+  const versionRoute = routes.get("/api/usage-stats/version");
+  const realFetch = globalThis.fetch;
+  let fetchCount = 0;
+  globalThis.fetch = async () => {
+    fetchCount += 1;
+    return {
+      ok: true,
+      json: async () => [{ name: "v0.1.4" }, { name: "v0.2.1-rc.2" }, { name: "v0.2.0" }, { name: "nightly" }],
+    };
+  };
+  const v1 = makeRes();
+  await versionRoute.handler({ url: "/api/usage-stats/version", headers: {} }, v1);
+  assert.equal(v1.statusCode, 200);
+  const info1 = JSON.parse(v1.body);
+  assert.equal(info1.ok, true);
+  assert.equal(info1.latest, "0.2.0", "取最高稳定版；预发布和非版本 tag 跳过");
+  assert.ok(info1.current, "带出自身版本号");
+  assert.ok(info1.prompt.includes("v0.2.0"), "给出可复制的更新指令");
+  assert.ok(info1.url.startsWith("https://github.com/"), "带仓库地址");
+  assert.equal(fetchCount, 1);
+
+  const v2 = makeRes();
+  await versionRoute.handler({ url: "/api/usage-stats/version", headers: {} }, v2);
+  assert.equal(fetchCount, 1, "缓存期内不重复联网");
+  assert.equal(JSON.parse(v2.body).latest, "0.2.0");
+
+  globalThis.fetch = async () => { throw new Error("offline"); };
+  const v3 = makeRes();
+  await versionRoute.handler({ url: "/api/usage-stats/version?refresh=1", headers: {} }, v3);
+  const info3 = JSON.parse(v3.body);
+  assert.equal(info3.ok, true, "联网失败仍然回 200，不让前端报错");
+  assert.match(info3.error, /offline/, "错误原因保留给诊断");
+  globalThis.fetch = realFetch;
 
   fs.rmSync(TMP, { recursive: true, force: true });
   console.log("host-scan: PASS");

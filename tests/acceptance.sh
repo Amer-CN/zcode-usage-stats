@@ -1,6 +1,6 @@
 #!/bin/bash
 # 验收脚本：一条命令跑完所有检查
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 node build/assemble.cjs >/dev/null 2>&1
 pass=0; fail=0
 chk() { if [ "$1" = "0" ]; then echo "  PASS $2"; pass=$((pass+1)); else echo "  FAIL $2"; fail=$((fail+1)); fi }
@@ -12,9 +12,9 @@ node --check lib/index.mjs >/dev/null 2>&1; chk $? "index.mjs 语法"
 echo "=== 2. 部署一致性 ==="
 diff -q build/client.new.js lib/client.js >/dev/null 2>&1; chk $? "工作区源 = 部署文件"
 
-echo "=== 3. 几何断言（热力图三档 × 多宽度）==="
+echo "=== 3. 几何断言（热力图三档 × 多宽度，含整页宽屏）==="
 for m in daily weekly cumulative; do
-  for w in 320 410 620; do
+  for w in 320 410 620 900 1280; do
     W=$w HEAT_MODE=$m node tests/assert.cjs >/dev/null 2>&1
     chk $? "热力图 $m @ ${w}px"
   done
@@ -27,6 +27,24 @@ node tests/preset-conformance.cjs >/dev/null 2>&1; chk $? "custom 多彩色板�
 echo "=== 5. 彩色断言 ==="
 W=410 node tests/assert.cjs 2>&1 | grep -qE "折线全部带类目色" && W=410 node tests/assert.cjs 2>&1 | grep -qE "全部几何断言通过"
 chk $? "类目色接入三图 + 全部几何断言"
+
+echo "=== 6. 侧栏入口与更新检查契约 ==="
+node tests/slots.cjs >/dev/null 2>&1; chk $? "侧栏入口 / main 整页 / 不再占用设置页"
+node tests/version-core.cjs >/dev/null 2>&1; chk $? "版本比较与更新判定"
+
+echo "=== 7. 整页渲染（版本号 / 更新条 / 宽屏环图）==="
+W=1280 node tests/harness.cjs >/dev/null 2>&1
+grep -q 'ust-donut-wrap is-wide' tests/preview-dark-1280.html; chk $? "宽屏：环图与模型清单并排"
+
+W=410 node tests/harness.cjs >/dev/null 2>&1
+grep -q 'class="ust-ver"' tests/preview-dark-410.html && grep -q 'class="ust-update"' tests/preview-dark-410.html
+chk $? "页脚版本号 + 更新条"
+
+NO_UPDATE=1 W=410 node tests/harness.cjs >/dev/null 2>&1
+if grep -q 'class="ust-update"' tests/preview-dark-410.html; then chk 1 "已是最新时不显示更新条"; else chk 0 "已是最新时不显示更新条"; fi
+
+# 收尾：把预览恢复成默认（有新版本）状态，避免验收跑完留下 NO_UPDATE 的产物
+W=410 node tests/harness.cjs >/dev/null 2>&1
 
 echo
 echo "总计: $pass 通过, $fail 失败"

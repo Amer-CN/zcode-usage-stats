@@ -1,7 +1,9 @@
 /* 几何断言：验证三张图在真实面板宽度下的可读性（不依赖肉眼截图） */
 const fs = require('fs');
 const path = require('path');
+const { contentWidth } = require('./layout.cjs');
 const W = Number(process.env.W || 410);
+const CW = contentWidth(W); // 图表真正能用的内容宽（= 窗口宽 - 面板 padding，封顶 1240）
 
 function parseSvg(html, label) {
   const i = html.findIndex ? -1 : -1;
@@ -40,7 +42,7 @@ function check(cond, msg) { if (cond) notes.push('  PASS ' + msg); else fails.pu
   const html = fs.readFileSync(path.join(__dirname, 'preview-dark-' + W + '.html'), 'utf8');
   const cssText = fs.readFileSync(path.join(__dirname, '..', 'build', 'panel.css'), 'utf8');
 
-  console.log('=== 容器宽度 ' + W + 'px（内容宽 ' + (W - 32) + 'px）===');
+  console.log('=== 窗口 ' + W + 'px（内容宽 ' + CW + 'px）===');
 
   // ---------- 热力图 ----------
   const heat = parseSvg(html, '活跃分布热力图');
@@ -48,18 +50,29 @@ function check(cond, msg) { if (cond) notes.push('  PASS ' + msg); else fails.pu
   if (!heat) { fails.push('  FAIL 未生成'); }
   else {
     const cs = circle(heat);
-    const vals = cs.filter((c) => !/ust-dot-quiet/.test(c.cls));
+    const vals = cs.filter((c) => !/ust-dot-quiet/.test(c.cls) && !/ust-peak-ring/.test(c.cls));
     const quiet = cs.filter((c) => /ust-dot-quiet/.test(c.cls));
     const Wsvg = Number(attr(heat, 'width')), Hsvg = Number(attr(heat, 'height'));
     notes.push('  info svg=' + Wsvg + 'x' + Hsvg + ' 有点=' + vals.length + ' 空点=' + quiet.length);
     const scrollable = /ust-plot is-scroll/.test(html);
-    check(Wsvg <= (W - 32) + 2 || scrollable, 'svg 宽 ' + Wsvg + (scrollable && Wsvg > (W - 32) ? ' 超出容器但可横向滚动（极窄时有意）' : ' 不超过容器 ' + (W - 32)));
-    if (Wsvg > (W - 32) + 2) check(scrollable, '超宽时必须提供横向滚动容器');
+    check(Wsvg <= CW + 2 || scrollable, 'svg 宽 ' + Wsvg + (scrollable && Wsvg > CW ? ' 超出容器但可横向滚动（极窄时有意）' : ' 不超过容器 ' + CW));
+    if (Wsvg > CW + 2) check(scrollable, '超宽时必须提供横向滚动容器');
     const minDots = process.env.HEAT_MODE === 'weekly' ? 3 : 5;
     check(vals.length >= minDots, '有数据点渲染（' + vals.length + ' 个，下限 ' + minDots + '）');
+    // 点半径上限随排版走：整页宽屏时 pitch 上限 34，点跟着变大是设计意图；窄面板仍按 12px 卡
+    const radiusCap = W >= 980 ? 18 : 12;
     const radii = vals.map((c) => c.r);
     check(Math.min(...radii) >= 2.4, '最小点半径 ' + Math.min(...radii).toFixed(2) + ' ≥ 2.4px（可见）');
-    check(Math.max(...radii) <= 12, '最大点半径 ' + Math.max(...radii).toFixed(2) + ' ≤ 12px（不糊）');
+    check(Math.max(...radii) <= radiusCap, '最大点半径 ' + Math.max(...radii).toFixed(2) + ' ≤ ' + radiusCap + 'px（不糊）');
+    // 峰值虚线圆圈是标注，不是数据点：单独断言它存在、且包住峰值点
+    const rings = cs.filter((c) => /ust-peak-ring/.test(c.cls));
+    const hasPeakAnnotation = !(process.env.HEAT_MODE === 'weekly' || process.env.HEAT_MODE === 'cumulative');
+    if (hasPeakAnnotation) {
+      check(rings.length === 1, '峰值标注圈恰有 1 个（' + rings.length + '）');
+      if (rings.length === 1) {
+        check(rings[0].r >= Math.max(...radii), '标注圈包住峰值点（圈 ' + rings[0].r.toFixed(2) + ' ≥ 点 ' + Math.max(...radii).toFixed(2) + '）');
+      }
+    }
     const inside = cs.every((c) => c.cy >= 0 && c.cy <= Hsvg && c.cx >= 0 && c.cx <= Wsvg);
     check(inside, '所有点都在画布内（不越界）');
     // 相邻点不重叠：同一行内相邻圆心距 ≥ 两半径之和
@@ -112,7 +125,7 @@ function check(cond, msg) { if (cond) notes.push('  PASS ' + msg); else fails.pu
     const paths = pathEls(trend).filter((p) => /ust-hair/.test(p.cls));
     const dots = circle(trend).filter((c) => /ust-dot/.test(c.cls));
     notes.push('  info svg=' + Wsvg + 'x' + Hsvg + ' 折线=' + paths.length + ' 点=' + dots.length);
-    check(Wsvg <= (W - 32) + 2, 'svg 宽 ' + Wsvg + ' 不超过容器（不溢出）');
+    check(Wsvg <= CW + 2, 'svg 宽 ' + Wsvg + ' 不超过容器（不溢出）');
     // 上限跟随 skill 预设容量：PALM.SER 六色，窄面板少一条以免糊在一起
     const maxSeries = W < 520 ? 5 : 6;
     check(paths.length >= 1 && paths.length <= maxSeries, '折线数 ' + paths.length + ' 条（上限 ' + maxSeries + '，不糊）');

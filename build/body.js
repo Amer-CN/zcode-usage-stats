@@ -13,6 +13,11 @@ window.__ModuleLoader__.load({
 
 		const inject = ["slots"];
 
+		// 侧栏入口 id 与 main 整页 key 必须同名（DSH 的全局面板契约）
+		const PLUGIN_ID = "dsh-usage-stats";
+		const REPO = "Amer-CN/zcode-usage-stats";
+		const REPO_URL = "https://github.com/" + REPO;
+
 		// ---------- 格式化 ----------
 		function fmtLarge(n) {
 			n = Number(n) || 0;
@@ -155,18 +160,48 @@ window.__ModuleLoader__.load({
 		const IconMail = () => icon(["M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z", "M22 6l-10 7L2 6"]);
 		const IconRefresh = () => icon(["M23 4v6h-6", "M1 20v-6h6", "M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"]);
 
-		// 设置导航图标（DSH 0.2.2 起有 settings.section.icon 座位；旧版没有该座位时静默不注册）
-		function NavIcon(props) {
-			const size = (props && props.size) || 16;
+		// ---------- 版本信息（宿主 /api/usage-stats/version，6 小时缓存） ----------
+		// 侧栏图标和面板页脚共用一次请求：模块级缓存 + 同一个 in-flight promise。
+		let versionCache = null;
+		let versionPromise = null;
+		function readVersion(force) {
+			if (!force && versionCache) return Promise.resolve(versionCache);
+			if (!versionPromise) {
+				versionPromise = fetch("/api/usage-stats/version" + (force ? "?refresh=1" : ""), { credentials: "same-origin" })
+					.then((res) => (res && res.ok ? res.json() : null))
+					.catch(() => null)
+					.then((json) => {
+						versionPromise = null;
+						if (json && typeof json.current === "string" && json.current) versionCache = json;
+						return versionCache;
+					});
+			}
+			return versionPromise;
+		}
+		function useVersionInfo() {
+			const [info, setInfo] = react.useState(versionCache);
+			react.useEffect(() => {
+				let live = true;
+				readVersion(false).then((next) => { if (live && next) setInfo(next); });
+				return () => { live = false; };
+			}, []);
+			return info;
+		}
+
+		// 侧栏图标：整组柱形 + 有新版本时右上角一个实心圆点（画在 viewBox 内，不会被裁掉）
+		function SidebarIcon() {
+			const info = useVersionInfo();
+			const badge = Boolean(info && info.updateAvailable);
 			return element("svg", {
-				viewBox: "0 0 24 24", width: size, height: size, fill: "none",
-				stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round",
+				viewBox: "0 0 24 24", width: 18, height: 18, fill: "none",
+				stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round",
 				"aria-hidden": "true", focusable: "false",
 			},
 				element("path", { key: 0, d: "M5 20v-8" }),
 				element("path", { key: 1, d: "M11 20V6" }),
 				element("path", { key: 2, d: "M17 20v-5" }),
 				element("path", { key: 3, d: "M3 20h18" }),
+				badge ? element("circle", { key: "badge", className: "ust-nav-badge", cx: 20, cy: 4, r: 3.2, stroke: "none" }) : null,
 			);
 		}
 
@@ -321,13 +356,15 @@ window.__ModuleLoader__.load({
 			const nCols = isWeekly ? model.weekCells.length : (singleRow ? model.cells.length : model.cols);
 			const PAD_L = rows === 1 ? 6 : 26, PAD_T = 26, PAD_B = 30;
 			const avail = Math.max(180, boxW - PAD_L - 6);
-			const cap = rows === 1 ? 26 : 17;
+			const cap = rows === 1 ? (isWeekly ? 26 : 34) : 17;
 			const floor = rows === 1 ? 9 : 11; // 单行档可压到 9px，优先一屏放下
 			const pitch = Math.max(floor, Math.min(cap, avail / Math.max(1, nCols)));
 			const gridW = nCols * pitch;
 			const W = Math.max(boxW, PAD_L + gridW + 6);
 			const H = PAD_T + rows * pitch + PAD_B;
 			const scrolls = W > boxW + 2;
+			// 整页很宽时点阵按上限撑到 34px 后居中，不贴着左边留一大片空白
+			const offsetX = scrolls ? 0 : Math.max(0, Math.round((W - PAD_L - gridW - 6) / 2));
 			// 单行档：点按序号排；7 行档：点按周列 × 星期行
 			const colOf = (c) => (isWeekly ? c.col : (singleRow ? c.idx : c.col));
 			const rowOf = (c) => (isWeekly || singleRow ? 0 : c.row);
@@ -341,7 +378,7 @@ window.__ModuleLoader__.load({
 			// 圆点半径受 pitch 限制做不到 ≥7px 又不互相重叠，矩形可无缝铺满 = 无死角、零重叠
 			const hitCell = (col, row, key, title, body) => element("rect", {
 				key, className: "ust-hitcell",
-				x: PAD_L + col * pitch, y: PAD_T + row * pitch, width: pitch, height: pitch,
+				x: PAD_L + offsetX + col * pitch, y: PAD_T + row * pitch, width: pitch, height: pitch,
 				onMouseEnter: (e) => placeTip(e, element("div", null,
 					element("div", { className: "ust-tip-title" }, title),
 					element("div", { className: "ust-tip-body" }, body),
@@ -353,7 +390,7 @@ window.__ModuleLoader__.load({
 			// 最小可见半径：在命中格面积 ≥ 最小点 4 倍的前提下尽量放大（窄面板自动收小）
 			const rMin = Math.max(2.4, Math.min(3.2, pitch * 0.27));
 			const rOf = (v, max) => (v > 0 && max > 0 ? Math.max(Math.min(rMin, rMax), Math.sqrt(v / max) * rMax) : 0);
-			const cx = (col) => PAD_L + col * pitch + pitch / 2;
+			const cx = (col) => PAD_L + offsetX + col * pitch + pitch / 2;
 			const cy = (row) => PAD_T + row * pitch + pitch / 2;
 
 			const marks = [];
@@ -618,7 +655,7 @@ window.__ModuleLoader__.load({
 
 		// ---------- 3) 模型用量 ----------
 		// 一刻度 = 1%，段内刻度同色，段名与数值由下方列表承担（窄容器不放外圈标签）
-		function Donut({ days, window: wnd }) {
+		function Donut({ days, window: wnd, wide }) {
 			const [boxRef, boxW] = useMeasure();
 			const [active, setActive] = react.useState(null);
 			const [placeTip, clearTip, tipEl] = useTip();
@@ -701,7 +738,7 @@ window.__ModuleLoader__.load({
 					element("div", { className: "ust-sub" }, wnd.label),
 				),
 				element("div", { ref: boxRef },
-					element("div", { className: "ust-donut-wrap" },
+					element("div", { className: "ust-donut-wrap" + (wide ? " is-wide" : "") },
 						element("div", { className: "ust-donut", style: { width: SIZE + "px", height: SIZE + "px" } },
 							element("svg", { viewBox: "0 0 " + SIZE + " " + SIZE, role: "img", "aria-label": "模型用量刻度环" }, ticks, hitBands),
 							element("div", { className: "ust-donut-center" },
@@ -731,6 +768,45 @@ window.__ModuleLoader__.load({
 			);
 		}
 
+		// ---------- 更新提示条 ----------
+		// 不提供一键更新（装法因机器而异）：给一句可复制的话，用户丢给自己的 DSH AI 执行。
+		function UpdateBar({ info }) {
+			const [copied, setCopied] = react.useState(false);
+			const text = info.prompt || "";
+			const copy = async () => {
+				try {
+					if (navigator.clipboard && navigator.clipboard.writeText) {
+						await navigator.clipboard.writeText(text);
+					} else {
+						const area = document.createElement("textarea");
+						area.value = text;
+						area.setAttribute("readonly", "");
+						area.style.position = "fixed";
+						area.style.opacity = "0";
+						document.body.appendChild(area);
+						area.select();
+						document.execCommand("copy");
+						area.remove();
+					}
+					setCopied(true);
+				} catch {
+					setCopied(false);
+				}
+			};
+			return element("div", { className: "ust-update", role: "status" },
+				element("div", { className: "ust-update-body" },
+					element("div", { className: "ust-update-head" },
+						element("strong", null, "v" + info.latest + " 可用"),
+						element("span", { className: "ust-update-sub" }, "当前 v" + info.current + " · 复制这句丢给 DSH 里的 AI 就能更新"),
+					),
+					element("code", { className: "ust-update-prompt" }, text),
+					element("a", { className: "ust-update-link", href: info.url || REPO_URL, target: "_blank", rel: "noopener noreferrer" }, "查看仓库"),
+				),
+				element("button", { className: "ust-btn ust-btn--primary", type: "button", onClick: copy, title: "复制更新指令" },
+					copied ? "已复制" : "复制更新指令"),
+			);
+		}
+
 		// ---------- 主视图 ----------
 		function UsageStatsView() {
 			const [data, setData] = react.useState(null);
@@ -741,6 +817,9 @@ window.__ModuleLoader__.load({
 			const [from, setFrom] = react.useState("");
 			const [to, setTo] = react.useState("");
 			const [progress, setProgress] = react.useState(null);
+			// 整页宽度实测：≥900px 时趋势图与模型环图左右并排（窄窗口上下堆叠）
+			const [pageRef, pageW] = useMeasure();
+			const version = useVersionInfo();
 
 			const load = react.useCallback(async (force) => {
 				setLoading(true);
@@ -785,14 +864,14 @@ window.__ModuleLoader__.load({
 				const label = progress && progress.total > 0
 					? "正在扫描会话 " + progress.done + "/" + progress.total
 					: (progress ? "正在准备扫描会话…" : "统计加载中");
-				return element("div", { className: "ust-root" },
+				return element("div", { className: "ust-root ust-page", ref: pageRef },
 					element("div", { className: "ust-skeleton", style: { width: "40%" } }),
 					element("div", { className: "ust-skeleton", style: { width: "100%", height: 96 } }),
 					element("div", { className: "ust-placeholder" }, label),
 				);
 			}
 			if (error && !data) {
-				return element("div", { className: "ust-root" },
+				return element("div", { className: "ust-root ust-page", ref: pageRef },
 					element("div", { className: "ust-warn" }, "加载失败：" + error),
 					element("div", { className: "ust-actions", style: { marginTop: 16 } },
 						element("button", { className: "ust-btn", onClick: () => load(true) }, "重试")),
@@ -809,7 +888,7 @@ window.__ModuleLoader__.load({
 			const avgPerActive = stats.activeDays > 0 ? stats.total / stats.activeDays : 0;
 			const invalid = !!(from && to && from > to);
 
-			return element("div", { className: "ust-root" },
+			return element("div", { className: "ust-root ust-page", ref: pageRef },
 				element(SummaryMetrics, { summary: data.summary }),
 				element("div", { className: "ust-header" },
 					element("h1", { className: "ust-page-title" }, "使用统计"),
@@ -856,10 +935,14 @@ window.__ModuleLoader__.load({
 				data.warnings && data.warnings.length > 0 ? element("div", { className: "ust-warn" }, data.warnings.join("；")) : null,
 				hasData ? element(Heatmap, { days, window: wnd }) : null,
 				hasData && wnd.dateKeys.length > 0 ? element(Trend, { days, window: wnd }) : null,
-				hasData && wnd.dateKeys.length > 0 ? element(Donut, { days, window: wnd }) : null,
+				hasData && wnd.dateKeys.length > 0 ? element(Donut, { days, window: wnd, wide: (pageW || 0) >= 980 }) : null,
+				version && version.updateAvailable && version.latest ? element(UpdateBar, { info: version }) : null,
 				element("div", { className: "ust-footer" },
 					element("div", { className: "ust-meta" },
 						loading ? "正在重新扫描全部会话…" : (data.generatedAt ? "数据更新于 " + fmtClock(data.generatedAt) : ""),
+						version && version.current
+							? element("span", { className: "ust-ver", title: "zcode-usage-stats v" + version.current + " · 检查更新" }, "v" + version.current)
+							: null,
 					),
 					element("button", {
 						className: "ust-btn", disabled: loading, onClick: () => load(true),
@@ -880,19 +963,21 @@ window.__ModuleLoader__.load({
 				document.head.appendChild(style);
 				return () => { style.remove(); };
 			});
-			ctx.slots.inject("settings.section", () => ctx.slots.register({
-				name: "settings.section",
-				id: "usage-stats",
-				order: 80,
+			// 0.2.0 起从设置面板搬到左侧栏：
+			//   sidebar.panellist = 侧栏一行（图标 + 名字）
+			//   main              = 同 id 的整页面板（占满对话区，图表才有地方铺开）
+			// 两个座位分别由 DSH 的 sidebar / layout 包提供；更老的版本没有座位时回调不执行，
+			// 插件安静地不出现，不会抛错。
+			ctx.slots.inject("sidebar.panellist", () => ctx.slots.register({
+				name: "sidebar.panellist",
+				id: PLUGIN_ID,
+				order: 40,
 				label: () => "使用统计",
-				inject: () => ({}),
+			}, SidebarIcon));
+			ctx.slots.inject("main", () => ctx.slots.register({
+				name: "main",
+				key: PLUGIN_ID,
 			}, UsageStatsView));
-			// 0.2.2 新增：给「使用统计」分区一个自己的导航图标；0.2.1 没有该座位时回调不会执行。
-			ctx.slots.inject("settings.section.icon", () => ctx.slots.register({
-				name: "settings.section.icon",
-				id: "usage-stats",
-				order: 80,
-			}, NavIcon));
 		}
 
 		exports.apply = apply;
