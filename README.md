@@ -4,7 +4,7 @@
 
 #### DeepSeek Harness（DSH）插件：ZCode 风格的 Token 用量统计面板
 
-**覆盖：全历史会话扫描 × 用量趋势 × 模型仪表盘 × 活跃热力图 × 深浅双主题**
+**覆盖：全历史会话扫描 × 用量趋势 × 模型仪表盘 × 活跃热力图 × 模型→项目→会话下钻 × 深浅双主题**
 
 [![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&size=19&pause=1200&color=1D5FD0&center=true&vCenter=true&width=620&lines=%E5%85%A8%E5%8E%86%E5%8F%B2%E4%BC%9A%E8%AF%9D%E6%9C%AC%E5%9C%B0%E6%89%AB%E6%8F%8F%EF%BC%8C%E4%B8%80%E7%9C%BC%E7%9C%8B%E6%87%82%20Token%20%E8%8A%B1%E5%9C%A8%E5%93%AA;%E7%94%A8%E9%87%8F%E8%B6%8B%E5%8A%BF%20%C3%97%20%E6%A8%A1%E5%9E%8B%E4%BB%AA%E8%A1%A8%E7%9B%98%20%C3%97%20%E6%B4%BB%E8%B7%83%E7%83%AD%E5%8A%9B%E5%9B%BE;%E7%BA%AF%E6%9C%AC%E5%9C%B0%E7%BB%9F%E8%AE%A1%20%C2%B7%20%E4%B8%8D%E4%B8%8A%E4%BC%A0%20%C2%B7%20%E9%9B%B6%E5%9B%BE%E8%A1%A8%E5%BA%93%E4%BE%9D%E8%B5%96)](https://git.io/typing-svg)
 
@@ -38,6 +38,7 @@
 | 🔥 **活跃分布** | 日历点阵热力图：一格一天，点面积 = 当日 Token（sqrt 换算）；每日 / 每周 / 累计三档分桶；峰值日虚线圈标注 |
 | 📈 **用量趋势** | 一条线一个模型，圆点 = 当期用量，峰值直接标数；悬停看各模型分项，图例可点击显隐 |
 | 🍩 **模型用量** | 刻度环仪表盘：100 刻 = 100%，每 10 刻一枚锚点；扇形命中区悬停查看模型明细；模型超过 6 个自动并「其他」防撞色 |
+| 🔎 **模型 → 项目 → 会话** | 点模型清单里的任一模型（「其他 N 个模型」点开是精确子模型，下钻只认精确模型 ID）逐层下钻：项目行 = 文件夹名 + 完整路径 + 该模型用量 + 会话数；会话行 = 标签或稳定 ID + 最近活动 + 该模型用量；两级都可搜索、都按用量降序，会话展开看**输入 / 输出 / 缓存读 / 缓存写**四桶。只做统计，没有「打开会话」入口 |
 | 🧮 **顶部指标** | 累计 Token / 单日峰值 / 最长会话时长 / 当前连续天数 / 最长连续天数 |
 | 🔄 **版本与更新** | 页脚显示当前版本；有新版本时给出「vX.Y.Z 可用」和一句可复制的更新指令（丢给 DSH 里的 AI 就能升），不联网打扰、失败静默 |
 | ♿ **无障碍与体验** | WCAG AA 对比度（明暗双主题逐项核算）、`prefers-reduced-motion` 降级、透明命中层让小点也轻松悬停、深浅主题跟随 DSH |
@@ -80,6 +81,10 @@ https://raw.githubusercontent.com/Amer-CN/zcode-usage-stats/main/plugin-market.j
 - 左侧栏点「使用统计」打开整页；再点一次别的会话就回到对话。
 - 顶部切换时间范围；**「全部」**显示自使用以来的所有数据。
 - 趋势图悬停查看各模型分项，点击图例显隐对应模型。
+- **模型 → 项目 → 会话**：选好日期范围后点模型清单里的任一模型即开始下钻，日期范围不变。模型超过 6 个时环图会并成「其他 N 个模型」，点这一行先展开精确子模型再下钻——下钻永远绑定一个精确模型 ID，绝不把折叠标签当成模型。
+- 项目行按会话头记录的 `cwd` 分组：上行文件夹名、下行完整路径，右侧是该模型在本窗口的 Token 和「会话数」。默认按用量降序；搜索框按文件夹名 / 完整路径过滤，只改显示、不改总量。没有 `cwd` 的用量不会丢，统一进「工作目录不可用」组；只存在于旧汇总缓存的历史量单独一行「归属不可用（仅历史汇总）」，不编造项目。
+- 点项目进会话层：有标签显示标签，没有可靠标题就回退稳定会话 ID（旧格式连 ID 都没有时显示「未知会话」）；右侧是该模型用量与「最近活动」。同样按用量降序，每页 50 条、底部「加载更多」续页，搜索按标签 / ID 过滤。点「查看明细」展开该会话的输入 / 输出 / 缓存读 / 缓存写四桶。
+- 「← 返回项目 / ← 返回模型」逐层退回，日期范围与已选模型都保留；换日期范围会关闭下钻。顶部「刷新」发布新快照后，下钻按新代次从第一页重取，不跨代拼行。
 - **「刷新」**强制重新扫描全部会话。
 - 页脚显示当前版本（如 `v0.2.0`）。仓库打了新 tag 之后，侧栏图标会出现小圆点、页脚出现「vX.Y.Z 可用」：
   **「复制更新指令」**复制出一句话（「我的 DSH 里装了 zcode-usage-stats 插件，帮我把它更新到 vX.Y.Z…」），
@@ -91,10 +96,12 @@ https://raw.githubusercontent.com/Amer-CN/zcode-usage-stats/main/plugin-market.j
 ~/.dsh/sessions 会话日志（session[.vN].jsonl[.zstd]）
         │
         ▼  直接读取；多帧 zstd 逐帧解压
-按天 / 按小时 / 按模型聚合 ──► 内存 + 磁盘双层缓存（SWR）
-        │                      └─ 按会话文件 size+mtime 增量，只重读追加过的会话
+按稳定会话 ID 记账本（v4 state）──► 不可变发布快照（usage-stats-snapshot.json + generation）
+        │                      └─ 按会话文件 size+mtime 增量，只重读追加过的会话；
+        │                         归档 / 移动 / 删除都不扣已记下的贡献
         ▼
 GET /api/usage-stats（过宿主信任栅栏：Host/Origin + cookie）
+GET /api/usage-stats/detail · /detail/sessions ──► 读同一份已发布快照；代次不符回 409
 GET /api/usage-stats/version ──► GitHub tags（6 小时缓存；离线/限流静默失败）
         │
         ▼
@@ -109,8 +116,8 @@ GET /api/usage-stats/version ──► GitHub tags（6 小时缓存；离线/限
 | **配色** | 自研双轨色板：类目色 6 个跨色相承载模型身份，序数色单色相明度阶承载用量大小；两套主题均满足 WCAG AA，类目色两两色距核算保证一眼可分 |
 | **排版** | 整页布局（`.ust-page` 最大 1240px）：指标一行六格、热力图整幅、环图与模型清单左右并排；固定 px 字阶 + 4 的倍数间距阶梯；图表按 ResizeObserver 实测容器宽度 1:1 出图，不做等比缩放，字号真实可读 |
 | **命中区** | 视觉元素不绑事件：热力图逐格透明矩形、刻度环整圈扇形 path，悬停不闪烁 |
-| **服务端** | 直接读取会话日志并逐帧解压 zstd（Electron 自带 zstd 只解第一帧，故自行切帧）；按文件 size+mtime 增量，冷扫描 20–30s、增量刷新 <2s；内存 + 磁盘双层缓存，SWR 过期后台刷新 |
-| **安全** | `/api/usage-stats` 与 `/api/usage-stats/version` 都自行通过宿主 `connection.requestRejection` 信任栅栏鉴权 |
+| **服务端** | 直接读取会话日志并逐帧解压 zstd（Electron 自带 zstd 只解第一帧，故自行切帧）；按文件 size+mtime 增量，冷扫描 20–30s、增量刷新 <2s；账本落盘（`usage-stats-state.json`，按稳定会话 ID 记账）+ 不可变发布快照（`usage-stats-snapshot.json`，schema 1 + generation），SWR 过期后台刷新，明细只读同一个已发布代次 |
+| **安全** | `/api/usage-stats`、`/api/usage-stats/detail`、`/api/usage-stats/detail/sessions` 与 `/api/usage-stats/version` 都自行通过宿主 `connection.requestRejection` 信任栅栏鉴权 |
 
 ## 🔢 数据口径
 
@@ -120,6 +127,18 @@ GET /api/usage-stats/version ──► GitHub tags（6 小时缓存；离线/限
 | Turns | 以 `step/end` 事件按新 turn 计数（覆盖 completed / failed / cancelled） |
 | 模型归属 | 优先取消息自身 `message.source.model`（逐条准确），回退事件 `data.model` / `request/context` 当前模型，再回退 `other` |
 | 活跃日 | 当天有 ≥1 条 usage 事件；连续天数按活跃日相邻日推算 |
+| 下钻用量 | 精确模型 + 已选窗口的现有本地日期键（闭区间）：input + output + cacheRead + cacheWrite。与顶部同一套事件日期口径，不按会话创建日、项目路径或额外重算的时区边界 |
+| 项目归属 | 会话头记录的 `cwd`：文件夹名做标签、完整路径做副行；同名的不同完整路径不合并，分隔符 / 末尾分隔符归一化后相同的路径才算同一项目；缺 `cwd` 进「工作目录不可用」组；会话数只数窗口内有该模型用量的会话 |
+| 会话身份 | 每个稳定会话 ID 只记一份贡献：同一 ID 的移动 / 复制残留文件折叠成一份并更新，绝不重复计数；父子 / fork 会话仍按原口径各自计入，下钻与顶部总量一致 |
+| 会话标签 | 真实会话头没有可靠标题字段，标签目前恒为空、显示回退到稳定会话 ID（旧格式连 ID 都没有时显示「未知会话」）；不为标题去接不可靠的接口 |
+| 归属不可用 | 只有旧汇总缓存里的历史量（v3 cache → legacy）单独成行「归属不可用（仅历史汇总）」：计入顶部总量、会话数留空、不展开会话，也绝不按文件夹名或时间猜归属 |
+
+### 🗃️ 保留与迁移
+
+- 账本按稳定会话 ID 记账：源文件**归档、移动、永久删除**都不扣数，进程重启与缓存重建也不丢；本版没有自动过期，也没有「清空历史」按钮。
+- 落盘文件都在当前 profile 的缓存目录：`usage-stats-state.json`（账本 v4）与 `usage-stats-snapshot.json`（发布快照 schema 1）；旧 `usage-stats-cache.json` 只读，仅作一次性迁移输入。
+- 升级后首次扫描会重读旧会话补上 `id` / `cwd`；只有汇总的量进 legacy 残差，仍计入顶部总量并显式披露，但拿不到小时 / 会话明细。
+- 如果会话日志和所有持久化统计都已被删除，那部分旧明细无法重建——只如实说明「无法重建」，不编造会话 ID、工作目录或标题。
 
 ## 🤝 兼容性
 
@@ -157,18 +176,23 @@ zcode-usage-stats/
 │   ├── panel.css         # 前端真源：样式与配色变量
 │   └── assemble.cjs      # 合成脚本：body.js + panel.css → client.new.js
 ├── tests/
-│   ├── acceptance.sh     # 前端验收门禁：26 项检查（一条命令跑完）
+│   ├── acceptance.sh     # 验收门禁：28 项检查（一条命令跑完）
 │   ├── harness.cjs       # 渲染挂具：按窗口宽度渲染出预览 HTML（默认合成数据）
+│   ├── client-harness.cjs # 下钻交互挂具：合成 fixtures + 假 fetch（不读真实数据）
 │   ├── assert.cjs        # 几何断言：三张图的尺寸/可读性（320→1280 五档）
 │   ├── contrast.cjs      # WCAG 对比度核算（明暗两套）
 │   ├── preset-conformance.cjs  # custom 色板合规校验
 │   ├── slots.cjs         # 侧栏入口 / main 整页 / 不再占用设置页 的构建产物契约
 │   ├── version-core.cjs  # 版本比较、取最高 tag、缓存新鲜度、更新指令
+│   ├── usage-core.cjs    # 纯函数口径：id/cwd 解析、项目归一化、闭区间、同 id 选源、迁移与分页
+│   ├── drilldown-ui.cjs  # 下钻交互：精确模型 / 搜索 / 四桶 / 分页 / 快照换代
 │   ├── layout.cjs        # 预览与断言共用的宽度换算（页面 padding / max-width）
-│   ├── host-scan.cjs     # 宿主侧回归：多帧 zstd / 增量 / 去重 / 超时续扫 / 版本路由
+│   ├── host-scan.cjs     # 宿主侧回归：多帧 zstd / 增量 / 去重 / 保留 / 快照 / 版本路由
 │   └── preview-*.html    # 渲染产物（gitignore）
 └── lib/
-    ├── index.mjs         # 宿主侧：读取会话日志 + 增量聚合 + 双层缓存 + API + 版本路由
+    ├── index.mjs         # 宿主侧：读取会话日志 + 账本 + 发布快照 + API + 版本路由
+    ├── scan-core.mjs     # 解析器：多帧 zstd / 事件归组 / id·cwd 元数据
+    ├── usage-core.mjs    # 纯函数口径：项目归一化、窗口用量、会话分页、v3→v4 迁移
     ├── version-core.mjs  # 版本比较与更新判定（纯函数，宿主与测试共用）
     └── client.js         # 前端合成产物（勿直接编辑，见「从源码构建」）
 ```
@@ -187,18 +211,24 @@ node build/assemble.cjs
 # 3. 用合成结果覆盖部署文件
 cp build/client.new.js lib/client.js
 
-# 4. 前端验收（26 项必须全过）
+# 4. 前端验收（28 项必须全过）
 bash tests/acceptance.sh
 
-# 5. 宿主侧回归（Node 24 / Electron 运行时均可）
+# 5. 纯函数口径：解析 / 账本 / 迁移 / 分页
+node tests/usage-core.cjs
+
+# 6. 下钻交互：模型 → 项目 → 会话
+node tests/drilldown-ui.cjs
+
+# 7. 宿主侧回归（Node 24 / Electron 运行时均可）
 node tests/host-scan.cjs
 ```
 
-验收脚本会按窗口宽度（320 / 410 / 620 / 900 / 1280）渲染出预览 HTML（`tests/preview-*.html`）并跑几何断言、WCAG 对比度与色板合规检查。
+验收脚本会按窗口宽度（320 / 410 / 620 / 900 / 1280）渲染出预览 HTML（`tests/preview-*.html`）并跑几何断言、WCAG 对比度、色板合规、侧栏 / 更新契约，最后跑两个纯逻辑门禁：`usage-core`（解析、项目归一化、闭区间、迁移）与 `drilldown-ui`（精确模型、搜索、四桶、分页、快照换代）。
 **默认使用内置合成数据**，所以同一个 commit 在任何机器上结果一致；要用真实数据复核，显式传
 `USAGE_CACHE=/path/to/usage-stats-cache.json bash tests/acceptance.sh`。
 
-宿主侧改动需要重启 DSH 进程才会生效（前端 `lib/client.js` 是热更新，刷新页面即可）。`tests/host-scan.cjs` 用合成会话覆盖多帧 zstd、v3/v4 去重、增量重读、半帧容错与超时续扫。
+宿主侧改动需要重启 DSH 进程才会生效（前端 `lib/client.js` 是热更新，刷新页面即可）。`tests/drilldown-ui.cjs` 用合成 fixtures（8 个模型必然折出「其他」、同名不同路径、缺 `cwd`、legacy 行、两页分页）验证下钻交互，不读本机真实数据；`tests/host-scan.cjs` 用合成会话覆盖多帧 zstd、v3/v4 去重、增量重读、半帧容错与超时续扫，以及归档 / 删除后的保留、移动 / 复制的单份收敛、快照换代与 409 stale。
 
 > **发版用脚本，别手改**：`node scripts/release.mjs 0.2.1` —— 它会跑两套门禁、改版本号、提交、
 > 把 `plugin-market.json` 指向新的 release commit 并打 tag，最后把 push 命令打出来。
