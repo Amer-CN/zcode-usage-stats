@@ -821,7 +821,27 @@ window.__ModuleLoader__.load({
 		const BUCKET_FIELDS = [["输入", "input"], ["输出", "output"], ["缓存读", "cacheRead"], ["缓存写", "cacheWrite"]];
 		const emptyDrill = () => ({ level: "models", model: null, projectKey: null, projectQuery: "", sessionQuery: "", offset: 0, expandedSessionId: null });
 		const emptyProjects = () => ({ loading: false, rows: [], error: null });
-		const emptySessions = () => ({ loading: false, loadingMore: false, rows: [], error: null, nextOffset: null });
+		const emptySessions = () => ({ loading: false, loadingMore: false, rows: [], error: null, nextOffset: null, generation: null });
+		// 会话行的稳定身份：翻页追加时用它去重，同一行绝不出现在列表里两次
+		function sessionRowKeyOf(row) {
+			if (!row || typeof row !== "object") return "";
+			if (typeof row.id === "string" && row.id) return row.id;
+			if (typeof row.label === "string" && row.label) return row.label;
+			return "";
+		}
+		function mergeSessionRows(prev, next) {
+			const seen = new Set();
+			const out = [];
+			for (const row of (Array.isArray(prev) ? prev : []).concat(Array.isArray(next) ? next : [])) {
+				const key = sessionRowKeyOf(row);
+				if (key) {
+					if (seen.has(key)) continue;
+					seen.add(key);
+				}
+				out.push(row);
+			}
+			return out;
+		}
 
 		function Drilldown(props) {
 			const p = props;
@@ -1102,12 +1122,20 @@ window.__ModuleLoader__.load({
 			}, [detail.level, detail.model, detail.projectQuery, fromKey, toKey, detailSeq, refreshSeq]);
 
 			// 会话层：同一快照/模型/窗口/项目；offset > 0 = 追加下一页
+			// 关键：只有「保留的行与本次请求同属一代快照」才允许追加；刷新 / 换代次 / 重试一律回第一页
 			react.useEffect(() => {
 				if (detail.level !== "sessions" || !detail.model || !detail.projectKey || !fromKey || !toKey) return;
+				const generation = data && typeof data.generation === "string" ? data.generation : "";
+				const retainedGeneration = sessionsState && sessionsState.generation;
+				if (detail.offset > 0 && retainedGeneration && retainedGeneration !== generation) {
+					// 手里的行是上一代快照的：不能接着翻页，回到第一页重取
+					sessionsSigRef.current = null;
+					setDetail((d) => ({ ...d, offset: 0, expandedSessionId: null }));
+					return;
+				}
 				const sig = [detailSeq, refreshSeq, "sessions", detail.model, fromKey, toKey, detail.projectKey, detail.sessionQuery, detail.offset].join("\u0001");
 				if (sessionsSigRef.current === sig) return;
 				sessionsSigRef.current = sig;
-				const generation = data && typeof data.generation === "string" ? data.generation : "";
 				const paging = detail.offset > 0;
 				if (!generation) {
 					setSessionsState({ ...emptySessions(), error: "数据快照不可用，请刷新后重试" });
@@ -1122,6 +1150,19 @@ window.__ModuleLoader__.load({
 					.then((json) => {
 						if (!live) return;
 						const gen = json && typeof json.generation === "string" ? json.generation : generation;
+						// 请求途中 409 重试换了代次：这一页不能拼到上一代的行上，丢弃并从第一页重取
+						if (paging && gen !== generation) {
+							sessionsSigRef.current = null;
+							sessionsGenRef.current = gen;
+							if (projectsGenRef.current && projectsGenRef.current !== gen) {
+								projectsSigRef.current = null;
+								projectsGenRef.current = null;
+								setProjectsState(emptyProjects());
+							}
+							setSessionsState(emptySessions());
+							setDetail((d) => ({ ...d, offset: 0, expandedSessionId: null }));
+							return;
+						}
 						sessionsGenRef.current = gen;
 						if (projectsGenRef.current && projectsGenRef.current !== gen) {
 							projectsSigRef.current = null;
@@ -1132,7 +1173,8 @@ window.__ModuleLoader__.load({
 						const nextOffset = typeof json.nextOffset === "number" ? json.nextOffset : null;
 						setSessionsState((s) => ({
 							loading: false, loadingMore: false,
-							rows: paging ? s.rows.concat(rows) : rows,
+							rows: paging ? mergeSessionRows(s.rows, rows) : rows,
+							generation: gen,
 							nextOffset,
 							error: null,
 						}));
@@ -1184,14 +1226,29 @@ window.__ModuleLoader__.load({
 				if (next === null || next === undefined) return;
 				setDetail((d) => ({ ...d, offset: next }));
 			};
-			const retryDetail = () => setDetailSeq((n) => n + 1);
-			// 手动刷新 = 新快照：等 summary 真的换成新一代，再让两层面板按新代次重取
+			const retryDetail = () => {
+				if (detail.level === "sessions" && detail.offset > 0) {
+					// 分页中途重试：回到第一页重取（旧页可能来自上一代快照）
+					sessionsSigRef.current = null;
+					setSessionsState(emptySessions());
+					setDetail((d) => ({ ...d, offset: 0, expandedSessionId: null }));
+				}
+				setDetailSeq((n) => n + 1);
+			};
+			// 手动刷新 = 新快照：等 summary 真的换成新一代，再把两层缓存与分页一起归零，
+			// 让新代次从第一页重取（绝不把新页拼到旧行上）
 			const refreshAll = () => {
 				projectsSigRef.current = null;
 				sessionsSigRef.current = null;
-				projectsGenRef.current = null;
-				sessionsGenRef.current = null;
-				load(true).then((json) => { if (json) setRefreshSeq((n) => n + 1); });
+				load(true).then((json) => {
+					if (!json) return;
+					projectsGenRef.current = null;
+					sessionsGenRef.current = null;
+					setProjectsState(emptyProjects());
+					setSessionsState(emptySessions());
+					setDetail((d) => (d.level === "sessions" ? { ...d, offset: 0, expandedSessionId: null } : d));
+					setRefreshSeq((n) => n + 1);
+				});
 			};
 
 			if (loading && !data) {

@@ -370,6 +370,121 @@ test("testManualRefreshRefetchesDetailWithNewGeneration", async () => {
   assert.equal(reqs[1].params.get("model"), "model-a");
 });
 
+// ── fix round 1：刷新/换快照时分页必须回到第一页，绝不跨代拼行 ──
+test("testRefreshResetsSessionPagingWithoutMixingGenerations", async () => {
+  const h = await boot();
+  await h.click("选择模型 model-a");
+  await h.click(projectAria(h, paths.ALPHA));
+  assert.equal(h.detailRequests("sessions")[0].params.get("offset"), "0");
+  await h.click("加载更多");
+  assert.equal(h.detailRequests("sessions")[1].params.get("offset"), "50", "翻到第二页");
+
+  // 服务端发布 gen-2：第一页只有 2 条、nextOffset 60，第二页 1 条 —— 与 gen-1 的行完全不同
+  const g2 = (id, label, total) => ({
+    id, label, last: 0, total,
+    input: Math.round(total / 2), output: Math.round(total / 10),
+    cacheRead: total - Math.round(total / 2) - Math.round(total / 10), cacheWrite: 0,
+    projectKey: paths.ALPHA,
+  });
+  h.setGeneration("gen-2");
+  h.setResponder((req) => {
+    if (req.path !== "/api/usage-stats/detail/sessions") return null;
+    if (req.params.get("generation") !== "gen-2") return { status: 409, body: { ok: false, stale: true } };
+    const offset = Number(req.params.get("offset") || 0);
+    if (offset === 0) {
+      return { status: 200, body: { ok: true, generation: "gen-2", nextOffset: 60, sessions: [g2("sess-g2a", "新一代会话 A", 900), g2("sess-g2b", null, 400)] } };
+    }
+    if (offset === 60) {
+      return { status: 200, body: { ok: true, generation: "gen-2", nextOffset: null, sessions: [g2("sess-g2c", "新一代会话 C", 100)] } };
+    }
+    return { status: 200, body: { ok: true, generation: "gen-2", nextOffset: null, sessions: [] } };
+  });
+  const before = h.detailRequests("sessions").length;
+  await h.click("刷新");
+
+  const afterRefresh = h.detailRequests("sessions").slice(before);
+  assert.equal(afterRefresh.length, 1, "刷新后只重取一次会话明细");
+  assert.equal(afterRefresh[0].params.get("offset"), "0", "刷新后从第一页重取，而不是 offset=50");
+  assert.equal(afterRefresh[0].params.get("generation"), "gen-2", "刷新后用新代次重取");
+  assert.ok(!afterRefresh.some((r) => r.params.get("offset") === "50"), "没有把 offset=50 再取一遍");
+
+  const labelsAfter = h.nodesOfClass("ust-sess-label").map((n) => h.textOf(n));
+  assert.deepEqual(labelsAfter, ["新一代会话 A", "sess-g2b"], "渲染的是 gen-2 的第一页");
+  assert.equal(new Set(labelsAfter).size, labelsAfter.length, "没有重复行");
+  assert.equal(h.nodesOfClass("ust-sess").length, 2, "没有旧代的页残留");
+  assert.equal(h.text().indexOf("重构明细接口"), -1, "gen-1 第一页的行已清除");
+  assert.equal(h.text().indexOf("sess-f49"), -1, "gen-1 第二页的行已清除");
+
+  // 新代次的 nextOffset 继续可用
+  await h.click("加载更多");
+  const paged = h.detailRequests("sessions").slice(-1)[0];
+  assert.equal(paged.params.get("offset"), "60", "按 gen-2 的 nextOffset 继续翻页");
+  assert.equal(paged.params.get("generation"), "gen-2");
+  assert.equal(paged.params.get("project"), paths.ALPHA);
+  const labelsPaged = h.nodesOfClass("ust-sess-label").map((n) => h.textOf(n));
+  assert.equal(labelsPaged.length, 3, "第二页被追加");
+  assert.equal(new Set(labelsPaged).size, labelsPaged.length, "追加后仍无重复");
+  assert.ok(labelsPaged.indexOf("新一代会话 C") >= 0);
+});
+
+// ── fix round 1：分页中途重试回到第一页 ─────────────────────
+test("testRetryAtPagedOffsetRestartsFromFirstPage", async () => {
+  const h = await boot();
+  await h.click("选择模型 model-a");
+  await h.click(projectAria(h, paths.ALPHA));
+  assert.equal(h.detailRequests("sessions")[0].params.get("offset"), "0");
+
+  // 第二页失败 → 错误状态 + 重试
+  h.setResponder((req) => {
+    if (req.path === "/api/usage-stats/detail/sessions" && req.params.get("offset") === "50") {
+      return { status: 500, body: { ok: false, error: "boom" } };
+    }
+    return null;
+  });
+  await h.click("加载更多");
+  assert.equal(h.detailRequests("sessions").slice(-1)[0].params.get("offset"), "50");
+  assert.ok(/加载失败/.test(h.text()), "第二页失败给出错误状态");
+  assert.ok(h.findByText("重试"), "错误状态带重试动作");
+
+  const before = h.detailRequests("sessions").length;
+  await h.click("重试");
+  const after = h.detailRequests("sessions").slice(before);
+  assert.equal(after.length, 1, "重试只发一次请求");
+  assert.equal(after[0].params.get("offset"), "0", "分页中途重试从第一页重取，而不是 offset=50");
+  assert.equal(after[0].params.get("generation"), "gen-1");
+  assert.equal(h.nodesOfClass("ust-sess").length, 50, "渲染的是第一页");
+});
+
+// ── fix round 1：翻页途中换代次 → 丢弃该页、回第一页，不拼旧行 ──
+test("testStalePageDuringPagingRestartsFromFirstPage", async () => {
+  const h = await boot();
+  await h.click("选择模型 model-a");
+  await h.click(projectAria(h, paths.ALPHA));
+  assert.equal(h.detailRequests("sessions")[0].params.get("generation"), "gen-1");
+
+  // 服务端换代：翻页请求带 gen-1 → 409 → 重载 summary(gen-2) → 重试 offset=50 gen-2
+  h.setGeneration("gen-2");
+  const freshRow = { id: "sess-new", label: "换代后的会话", last: 0, total: 10, input: 10, output: 0, cacheRead: 0, cacheWrite: 0, projectKey: paths.ALPHA };
+  h.setResponder((req) => {
+    if (req.path !== "/api/usage-stats/detail/sessions") return null;
+    if (req.params.get("generation") !== "gen-2") return { status: 409, body: { ok: false, stale: true } };
+    return { status: 200, body: { ok: true, generation: "gen-2", nextOffset: null, sessions: [freshRow] } };
+  });
+  await h.click("加载更多");
+
+  const reqs = h.detailRequests("sessions").slice(1);
+  assert.equal(reqs[0].params.get("offset"), "50");
+  assert.equal(reqs[0].params.get("generation"), "gen-1");
+  assert.equal(reqs[1].params.get("offset"), "50");
+  assert.equal(reqs[1].params.get("generation"), "gen-2");
+  const restart = reqs[reqs.length - 1];
+  assert.equal(restart.params.get("offset"), "0", "换代次后回到第一页");
+  assert.equal(restart.params.get("generation"), "gen-2");
+  const labels = h.nodesOfClass("ust-sess-label").map((n) => h.textOf(n));
+  assert.deepEqual(labels, ["换代后的会话"], "只显示新代次的页一");
+  assert.equal(h.nodesOfClass("ust-sess").length, 1, "旧页的行没有残留");
+});
+
 // ── 运行 ────────────────────────────────────────────────────
 (async () => {
   let failed = 0;
