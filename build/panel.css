@@ -323,3 +323,107 @@ body[data-ds-dark-theme] .ust-date::-webkit-calendar-picker-indicator { filter: 
 	.ust-fade, .ust-draw, .ust-pop, .ust-skeleton { animation: none; }
 	.ust-draw { stroke-dasharray: none; stroke-dashoffset: 0; }
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   下钻：模型 → 项目 → 会话
+   列表是入口（role=button），明细只读：会话行没有打开原会话的动作。
+   窄面板（320px 内容宽 264px）时路径截断、四桶两列、搜索独占一行，不横向溢出。
+   ═══════════════════════════════════════════════════════════════ */
+
+/* 模型列表：可点选（键盘 Enter/Space 等价点击）；折起的「其他」只展开子模型 */
+.ust-model.is-pickable { cursor: pointer; border-radius: 6px; }
+.ust-model.is-pickable:hover { background: var(--hover); }
+.ust-model.is-pickable:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.ust-model.is-selected { background: var(--hover); }
+.ust-model.is-selected .ust-model-name { color: var(--ink); }
+.ust-model-kids { border-bottom: 1px solid var(--rule); }
+.ust-model-kids:last-child { border-bottom: 0; }
+.ust-model-children { list-style: none; margin: 0; padding: 2px 0 2px 18px; }
+.ust-model-child {
+	display: flex; align-items: center; gap: 8px;
+	padding: 6px 0; border-radius: 6px; cursor: pointer;
+	font-size: 12.5px; font-weight: 550; color: var(--muted);
+}
+.ust-model-child:hover { background: var(--hover); color: var(--ink); }
+.ust-model-child:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.ust-model-child-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ust-model-child-val { flex: none; font-variant-numeric: tabular-nums; }
+
+/* 下钻面板 */
+.ust-drill { gap: 14px; }
+.ust-drill-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
+.ust-drill-back { flex: none; padding-left: 0; padding-right: 6px; }
+.ust-drill-crumb {
+	display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px;
+	min-width: 0; font-size: 12px; line-height: 1.45; color: var(--muted);
+}
+.ust-crumb { min-width: 0; overflow-wrap: anywhere; }
+.ust-crumb.is-strong { color: var(--ink); font-weight: 650; }
+.ust-crumb-sep { color: var(--faint); }
+.ust-drill .ust-block-head { margin-bottom: 0; align-items: flex-end; gap: 10px 16px; }
+.ust-drill-search { flex: 0 1 280px; min-width: 0; max-width: 100%; }
+.ust-search {
+	width: 100%; padding: 6px 10px;
+	font-family: inherit; font-size: 12.5px; line-height: 1.4; color: var(--ink);
+	background: transparent; border: 1px solid var(--rule); border-radius: 8px;
+}
+.ust-search::placeholder { color: var(--faint); }
+.ust-search:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; border-color: transparent; }
+
+/* 项目行：文件夹名 + 完整路径（次要行，省略号，title 里有全文） */
+.ust-drill-list { list-style: none; margin: 0; padding: 0; }
+.ust-proj { border-bottom: 1px solid var(--rule); }
+.ust-proj:last-child { border-bottom: 0; }
+.ust-drill-row {
+	display: flex; align-items: center; justify-content: space-between; gap: 10px 16px;
+	width: 100%; padding: 10px 2px;
+	font: inherit; color: inherit; text-align: left;
+	background: transparent; border: 0; border-radius: 8px; cursor: pointer;
+	transition: background-color .15s ease;
+}
+.ust-drill-row:hover { background: var(--hover); }
+.ust-drill-row:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.ust-drill-row-main { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.ust-drill-label { font-size: 13px; font-weight: 650; line-height: 1.4; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ust-drill-path { font-size: 11.5px; line-height: 1.4; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ust-drill-nums { display: flex; align-items: baseline; gap: 10px; flex: none; }
+.ust-drill-total { font-size: 13px; font-weight: 650; line-height: 1.4; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ust-drill-count { font-size: 11.5px; line-height: 1.4; color: var(--muted); white-space: nowrap; }
+
+/* 会话行：只读（可展开四桶，但没有打开原会话的入口） */
+.ust-sess { display: flex; flex-direction: column; gap: 8px; padding: 10px 2px; border-bottom: 1px solid var(--rule); }
+.ust-sess:last-child { border-bottom: 0; }
+.ust-sess-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; min-width: 0; }
+.ust-sess-label { flex: 1 1 140px; min-width: 0; font-size: 13px; font-weight: 650; line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; }
+.ust-sess-total { flex: none; font-size: 12.5px; font-weight: 650; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ust-sess-last { flex: none; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.ust-sess-exp { flex: none; margin-left: auto; padding: 4px 10px; font-size: 11.5px; }
+
+/* 四桶：输入 / 输出 / 缓存读 / 缓存写（全量数字） */
+.ust-buckets {
+	display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+	padding: 10px 12px;
+	background: var(--surface); border: 1px solid var(--rule); border-radius: 8px;
+}
+.ust-bucket { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ust-bucket-lab { font-size: 10.5px; font-weight: 600; line-height: 1.4; letter-spacing: .04em; color: var(--muted); }
+.ust-bucket-val { font-size: 13px; font-weight: 650; line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+/* 状态 / 分页 */
+.ust-drill-state {
+	display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+	padding: 18px 2px; font-size: 12.5px; line-height: 1.5; color: var(--muted);
+}
+.ust-drill-state.is-error { color: var(--ink); }
+.ust-drill-retry { flex: none; padding: 4px 12px; font-size: 12px; }
+.ust-drill-foot { display: flex; justify-content: center; padding-top: 12px; }
+.ust-drill-more { min-width: 120px; justify-content: center; }
+
+@media (max-width: 560px) {
+	.ust-drill-search { flex-basis: 100%; }
+	.ust-buckets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.ust-drill-nums { gap: 8px; }
+	.ust-sess-exp { margin-left: 0; }
+	.ust-drill-row { align-items: flex-start; }
+}
+

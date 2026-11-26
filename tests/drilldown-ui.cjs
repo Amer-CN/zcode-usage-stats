@@ -1,0 +1,389 @@
+/* 下钻 UI 行为测试：模型 → 项目 → 会话
+ *
+ * 全部用合成 fixtures（tests/client-harness.cjs），不读本机真实数据：
+ * 8 个模型（环形图必然折出「其他 3 个模型」）、3 天固定日期（不依赖「今天」）、
+ * 同名不同路径项目、没有 cwd 的会话、只有历史汇总的 legacy 行、第二页 nextOffset: 50。
+ *
+ * 断言方式：看渲染出的文字/属性 + 看实际发出的 fetch URL（不 mock 组件，只 mock 网络）。
+ */
+"use strict";
+const assert = require("node:assert/strict");
+const { createHarness, paths } = require("./client-harness.cjs");
+
+const TESTS = [];
+function test(name, fn) { TESTS.push({ name, fn }); }
+
+// 全部 tab 下的窗口首尾（fixture 日期，稳定）——测试自己算同样的键
+function allWindow(h) {
+  const dates = h.data.dates.slice().sort();
+  return { from: dates[0], to: dates[dates.length - 1] };
+}
+
+// 打开页面 → 切到「全部」，让窗口 = fixture 的固定日期区间
+async function boot() {
+  const h = createHarness();
+  await h.mount();
+  await h.click("全部");
+  return h;
+}
+
+function metricValue(h, label) {
+  const metric = h.nodesOfClass("ust-metric").find((n) => h.textOf(n).indexOf(label) >= 0);
+  if (!metric) return null;
+  const value = h.findIn(metric, (n) => h.hasClass(n, "ust-metric-value"));
+  return value ? h.textOf(value) : null;
+}
+
+function projectAria(h, key) {
+  const row = h.data.projects.find((r) => r.key === key);
+  return "查看项目 " + ((row && (row.cwd || row.label)) || key);
+}
+
+function activeTabs(h) {
+  return h.findAll((n) => h.hasClass(n, "ust-tab") && h.hasClass(n, "active")).map((n) => h.textOf(n));
+}
+
+// ── 1. 精确模型 + 日期窗口 + 层级导航 ───────────────────────
+test("testExactModelDateWindowAndNavigationPreserveSelection", async () => {
+  const h = await boot();
+  const { from, to } = allWindow(h);
+
+  await h.click("选择模型 model-a");
+  const projects = h.detailRequests("projects");
+  assert.equal(projects.length, 1, "选一个模型只发一次项目请求");
+  assert.equal(projects[0].params.get("generation"), "gen-1", "项目请求带 summary 的 generation");
+  assert.equal(projects[0].params.get("model"), "model-a", "项目请求带精确模型 ID");
+  assert.equal(projects[0].params.get("from"), from, "from = 当前窗口第一个日期键");
+  assert.equal(projects[0].params.get("to"), to, "to = 当前窗口最后一个日期键");
+  assert.equal(projects[0].options.credentials, "same-origin", "同源凭据");
+
+  // 打开项目 → 会话请求沿用同一个快照/模型/窗口/项目
+  await h.click(projectAria(h, paths.ALPHA));
+  const sessions = h.detailRequests("sessions");
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].params.get("generation"), "gen-1");
+  assert.equal(sessions[0].params.get("model"), "model-a");
+  assert.equal(sessions[0].params.get("from"), from);
+  assert.equal(sessions[0].params.get("to"), to);
+  assert.equal(sessions[0].params.get("project"), paths.ALPHA);
+  assert.equal(sessions[0].options.credentials, "same-origin");
+
+  // 返回项目：回到项目层，不重复拉项目（同一签名）
+  await h.click("返回项目列表");
+  assert.ok(h.findByAria("搜索项目"), "回到项目层（有项目搜索框）");
+  assert.equal(h.detailRequests("projects").length, 1, "返回项目不重复请求");
+  assert.equal(h.detailRequests("sessions").length, 1);
+
+  // 返回模型：下钻关闭，范围 tab 不变
+  await h.click("返回模型列表");
+  assert.equal(h.findByAria("搜索项目"), null, "回到模型层后没有项目面板");
+  assert.equal(h.text().indexOf("项目明细"), -1, "下钻面板已关闭");
+  assert.ok(activeTabs(h).indexOf("全部") >= 0, "日期范围 tab 没有被下钻改变");
+
+  // 换一个模型：新请求，窗口仍是同一个
+  await h.key("选择模型 model-b", "Enter");
+  const next = h.detailRequests("projects");
+  assert.equal(next.length, 2, "换模型触发新项目请求");
+  assert.equal(next[1].params.get("model"), "model-b");
+  assert.equal(next[1].params.get("from"), from);
+  assert.equal(next[1].params.get("to"), to);
+  assert.ok(h.findByAria("搜索项目"), "换模型后停在项目层");
+});
+
+// ── 2. 折叠的「其他 N 个模型」暴露精确子模型 ────────────────
+test("testFoldedOtherExposesExactChildModels", async () => {
+  const h = await boot();
+  const models = h.data.models; // 按用量降序 = model-a … model-h
+  const tail = models.slice(5); // 环形图折起后剩下 3 个
+  const foldLabel = "其他 " + tail.length + " 个模型";
+  assert.ok(h.text().indexOf(foldLabel) >= 0, "环形图折出了「其他 N 个模型」");
+  assert.equal(h.findByAria("选择模型 " + tail[0]), null, "折叠时子模型按钮不可见");
+
+  // 展开：键盘 Enter 即可
+  await h.key("展开其他 " + tail.length + " 个模型", "Enter");
+  assert.equal(h.detailRequests("projects").length, 0, "展开折叠行不发起下钻请求");
+  for (const model of tail) assert.ok(h.findByAria("选择模型 " + model), "展开后可见子模型 " + model);
+
+  // 选择子模型 → 请求的是精确子模型 ID，绝不是折叠标签
+  await h.click("选择模型 " + tail[1]);
+  const reqs = h.detailRequests("projects");
+  assert.equal(reqs.length, 1);
+  assert.equal(reqs[0].params.get("model"), tail[1]);
+  assert.notEqual(reqs[0].params.get("model"), foldLabel);
+});
+
+// ── 3. 项目展开沿用同一快照；项目搜索走服务端 q ──────────────
+test("testProjectExpansionRequestsSessionsWithSameSnapshot", async () => {
+  const h = await boot();
+  const { from, to } = allWindow(h);
+
+  await h.click("选择模型 model-a");
+
+  // 没有 cwd 的保留键含 NUL：必须 URL 编码，且原样回显
+  await h.click(projectAria(h, paths.UNAVAILABLE));
+  const unavailable = h.detailRequests("sessions");
+  assert.equal(unavailable.length, 1);
+  assert.equal(unavailable[0].params.get("project"), paths.UNAVAILABLE);
+  assert.ok(unavailable[0].url.indexOf("project=%00unavailable") >= 0, "NUL 键被编码成 %00");
+  await h.click("返回项目列表");
+
+  // 项目搜索 = 服务端 q，不改窗口/模型/代次
+  await h.type("搜索项目", "alpha");
+  const projects = h.detailRequests("projects");
+  assert.equal(projects.length, 2);
+  const search = projects[projects.length - 1];
+  assert.equal(search.params.get("q"), "alpha");
+  assert.equal(search.params.get("model"), "model-a");
+  assert.equal(search.params.get("from"), from);
+  assert.equal(search.params.get("to"), to);
+  assert.equal(search.params.get("generation"), "gen-1");
+
+  // 打开项目后：会话请求仍是同一个快照
+  await h.click(projectAria(h, paths.ALPHA));
+  const sessions = h.detailRequests("sessions");
+  const last = sessions[sessions.length - 1];
+  assert.equal(last.params.get("generation"), "gen-1");
+  assert.equal(last.params.get("model"), "model-a");
+  assert.equal(last.params.get("from"), from);
+  assert.equal(last.params.get("to"), to);
+  assert.equal(last.params.get("project"), paths.ALPHA);
+});
+
+// ── 4. 搜索只过滤自己那一层 ─────────────────────────────────
+test("testSearchFiltersOnlyTheirLevel", async () => {
+  const h = await boot();
+  const tokenBefore = metricValue(h, "窗口 Token");
+  assert.ok(tokenBefore, "仪表盘窗口 Token 指标存在");
+
+  await h.click("选择模型 model-a");
+  const projectsBefore = h.detailRequests("projects").length;
+  const sessionsBefore = h.detailRequests("sessions").length;
+  const summaryBefore = h.requests("/api/usage-stats").length;
+
+  await h.type("搜索项目", "beta");
+  assert.equal(h.detailRequests("projects").length, projectsBefore + 1, "项目搜索发一次项目请求");
+  assert.equal(h.detailRequests("projects").slice(-1)[0].params.get("q"), "beta");
+  assert.equal(h.detailRequests("sessions").length, sessionsBefore, "项目搜索不触发会话请求");
+  assert.equal(h.requests("/api/usage-stats").length, summaryBefore, "项目搜索不重载 summary");
+  assert.equal(metricValue(h, "窗口 Token"), tokenBefore, "项目搜索不改变窗口 Token");
+
+  await h.click(projectAria(h, paths.BETA));
+  const sessionsAfterOpen = h.detailRequests("sessions").length;
+  const projectsAfterOpen = h.detailRequests("projects").length;
+
+  await h.type("搜索会话", "sess-b1");
+  const sessions = h.detailRequests("sessions");
+  assert.equal(sessions.length, sessionsAfterOpen + 1, "会话搜索发一次会话请求");
+  assert.equal(sessions[sessions.length - 1].params.get("q"), "sess-b1");
+  assert.equal(sessions[sessions.length - 1].params.get("project"), paths.BETA, "会话搜索保持同一项目");
+  assert.equal(sessions[sessions.length - 1].params.get("model"), "model-a");
+  assert.equal(h.detailRequests("projects").length, projectsAfterOpen, "会话搜索不触发项目请求");
+  assert.equal(metricValue(h, "窗口 Token"), tokenBefore, "会话搜索不改变窗口 Token");
+});
+
+// ── 5. 会话展开显示四个桶，且没有「打开会话」动作 ───────────
+test("testSessionExpansionShowsFourBucketsAndNoOpenAction", async () => {
+  const h = await boot();
+  await h.click("选择模型 model-a");
+  await h.click(projectAria(h, paths.ALPHA));
+  assert.ok(h.text().indexOf("sess-1") >= 0, "label 为 null 的会话回退显示 id");
+  assert.ok(h.text().indexOf("最近活动") >= 0, "有 last 的会话显示最近活动");
+  assert.equal(h.findByClass("ust-buckets"), null, "默认不展开明细");
+
+  await h.click("展开会话 sess-1");
+  const buckets = h.nodesOfClass("ust-bucket");
+  assert.equal(buckets.length, 4, "四桶各一格");
+  const pairs = {};
+  for (const bucket of buckets) {
+    const label = h.findIn(bucket, (n) => h.hasClass(n, "ust-bucket-lab"));
+    const value = h.findIn(bucket, (n) => h.hasClass(n, "ust-bucket-val"));
+    pairs[h.textOf(label)] = h.textOf(value);
+  }
+  assert.deepEqual(pairs, { 输入: "100", 输出: "20", 缓存读: "300", 缓存写: "40" });
+
+  // 没有打开/跳转会话的动作
+  const list = h.findByClass("ust-drill-list");
+  assert.ok(list, "会话列表存在");
+  const html = h.htmlOf(list);
+  assert.ok(!/<a[\s>]/.test(html), "会话列表里没有链接");
+  assert.ok(!/href=/.test(html), "会话列表里没有 href");
+  assert.ok(!/打开/.test(h.textOf(list)), "会话列表里没有「打开会话」动作");
+
+  // 折叠后桶消失
+  await h.click("收起会话 sess-1");
+  assert.equal(h.findByClass("ust-buckets"), null, "折叠后明细隐藏");
+});
+
+// ── 6. 409：重载 summary 一次 + 重试一次；再 409 就报错 ──────
+test("testStaleGenerationReloadsSummaryAndRetriesOnce", async () => {
+  // 6a. 第一次 detail 409 → 重载 summary（gen-2）→ 重试成功
+  const h = createHarness();
+  let summaryCalls = 0;
+  let detailCalls = 0;
+  h.setResponder((req) => {
+    if (req.path === "/api/usage-stats") {
+      summaryCalls++;
+      return { status: 200, body: h.summaryBody(summaryCalls === 1 ? "gen-1" : "gen-2") };
+    }
+    if (req.path === "/api/usage-stats/detail") {
+      detailCalls++;
+      if (detailCalls === 1) return { status: 409, body: { ok: false, stale: true } };
+      if (req.params.get("generation") !== "gen-2") return { status: 409, body: { ok: false, stale: true } };
+      return { status: 200, body: h.projectsBody(req, "gen-2") };
+    }
+    return null;
+  });
+  await h.mount();
+  await h.click("全部");
+  await h.click("选择模型 model-a");
+
+  assert.equal(summaryCalls, 2, "summary 初次 1 次 + 409 后重载 1 次");
+  assert.equal(detailCalls, 2, "detail 首试 1 次 + 重试 1 次");
+  assert.equal(h.detailRequests("projects").length, 2);
+  assert.ok(h.findByAria(projectAria(h, paths.ALPHA)), "重试成功后渲染项目行");
+  assert.ok(h.text().indexOf("api/usage-stats/detail?generation=gen-2") === -1, "页面上不出现 raw URL");
+
+  // 6b. 两次 409 → 恰好两次 detail、一次 summary 重载、可见错误 + 重试动作
+  const h2 = createHarness();
+  let summaryCalls2 = 0;
+  let detailCalls2 = 0;
+  h2.setResponder((req) => {
+    if (req.path === "/api/usage-stats") {
+      summaryCalls2++;
+      return { status: 200, body: h2.summaryBody(summaryCalls2 === 1 ? "gen-1" : "gen-2") };
+    }
+    if (req.path.startsWith("/api/usage-stats/detail")) {
+      detailCalls2++;
+      return { status: 409, body: { ok: false, stale: true } };
+    }
+    return null;
+  });
+  await h2.mount();
+  await h2.click("全部");
+  await h2.click("选择模型 model-a");
+
+  assert.equal(detailCalls2, 2, "最多两次 detail 尝试");
+  assert.equal(summaryCalls2, 2, "只重载一次 summary");
+  assert.ok(/加载失败/.test(h2.text()), "可见错误状态");
+  const retry = h2.findByText("重试");
+  assert.ok(retry, "错误状态带重试动作");
+  assert.equal(typeof retry.props.onClick, "function");
+  await h2.flush();
+  assert.equal(detailCalls2, 2, "停稳后不再自发重试（没有死循环）");
+});
+
+// ── 7. 换日期范围重置下钻 ───────────────────────────────────
+test("testDateRangeChangeResetsDrilldown", async () => {
+  const h = await boot();
+  await h.click("选择模型 model-a");
+  await h.click(projectAria(h, paths.ALPHA));
+  assert.ok(h.findByAria("搜索会话"), "处于会话层");
+  const projectsBefore = h.detailRequests("projects").length;
+
+  // 自定义区间（固定日期，避开「今天」）
+  await h.click("自定义");
+  await h.type("开始日期", "2026-11-20");
+  await h.type("结束日期", "2026-11-21");
+  await h.click("应用");
+
+  assert.equal(h.findByAria("搜索会话"), null, "换范围后会话层关闭");
+  assert.equal(h.findByAria("搜索项目"), null, "换范围后回到模型层");
+  assert.equal(h.detailRequests("projects").length, projectsBefore, "换范围本身不发 detail 请求");
+
+  // 新窗口 = 新日期键
+  await h.click("选择模型 model-a");
+  const req = h.detailRequests("projects").slice(-1)[0];
+  assert.equal(req.params.get("from"), "2026-11-20");
+  assert.equal(req.params.get("to"), "2026-11-21");
+  assert.equal(req.params.get("generation"), "gen-1");
+
+  // 再切预设 tab 同样关闭下钻
+  await h.click("近 7 天");
+  assert.equal(h.findByAria("搜索项目"), null, "切 tab 也关闭下钻");
+});
+
+// ── bonus：legacy / 工作目录不可用 老实呈现 ─────────────────
+test("testLegacyAndUnavailableRowsRenderHonestly", async () => {
+  const h = await boot();
+  await h.click("选择模型 model-a");
+
+  // 工作目录不可用：用服务端标签，不伪造路径
+  const unavailable = h.findByAria(projectAria(h, paths.UNAVAILABLE));
+  assert.ok(unavailable, "工作目录不可用行存在");
+  assert.ok(h.textOf(unavailable).indexOf(paths.UNAVAILABLE_LABEL) >= 0);
+  assert.equal(h.findIn(unavailable, (n) => h.hasClass(n, "ust-drill-path")), null, "不渲染路径行");
+  assert.ok(!/[A-Za-z]:\\/.test(h.textOf(unavailable)), "没有伪造工作目录");
+
+  // legacy 行：服务端标签、无路径、无会话数
+  const legacy = h.findByAria(projectAria(h, paths.LEGACY));
+  assert.ok(legacy, "归属不可用行存在");
+  assert.ok(h.textOf(legacy).indexOf(paths.LEGACY_LABEL) >= 0);
+  assert.equal(h.findIn(legacy, (n) => h.hasClass(n, "ust-drill-path")), null, "legacy 行没有路径");
+  assert.ok(h.textOf(legacy).indexOf("会话数") < 0, "legacy 行没有会话数");
+
+  // 打开 legacy → 解释性空态（不是转圈）
+  await h.click(projectAria(h, paths.LEGACY));
+  assert.equal(h.detailRequests("sessions").length, 1, "仍然按契约请求一次（服务端说了算）");
+  assert.ok(/只保留历史汇总/.test(h.text()), "给出「只有历史汇总」的解释");
+  assert.ok(!/正在加载会话明细/.test(h.text()), "不是永远加载中");
+});
+
+// ── bonus：会话分页追加 ─────────────────────────────────────
+test("testSessionsPaginationAppendsNextPage", async () => {
+  const h = await boot();
+  await h.click("选择模型 model-a");
+  await h.click(projectAria(h, paths.ALPHA));
+  const first = h.detailRequests("sessions");
+  assert.equal(first.length, 1);
+  assert.equal(first[0].params.get("offset"), "0");
+  assert.ok(h.findByText("加载更多"), "还有下一页时显示加载更多");
+
+  await h.click("加载更多");
+  const pages = h.detailRequests("sessions");
+  assert.equal(pages.length, 2);
+  assert.equal(pages[1].params.get("offset"), "50");
+  assert.equal(pages[1].params.get("generation"), "gen-1");
+  assert.equal(pages[1].params.get("model"), "model-a");
+  assert.equal(pages[1].params.get("from"), first[0].params.get("from"));
+  assert.equal(pages[1].params.get("to"), first[0].params.get("to"));
+  assert.equal(pages[1].params.get("project"), paths.ALPHA);
+  assert.ok(h.text().indexOf("sess-f49") >= 0, "第二页的行被追加");
+  assert.ok(h.text().indexOf("sess-1") >= 0, "第一页的行还在（追加而不是替换）");
+  assert.equal(h.findByText("加载更多"), null, "没有下一页后不再显示加载更多");
+});
+
+// ── bonus：手动刷新后明细按新代次重取（不混代显示） ─────────
+test("testManualRefreshRefetchesDetailWithNewGeneration", async () => {
+  const h = await boot();
+  await h.click("选择模型 model-a");
+  assert.equal(h.detailRequests("projects").length, 1);
+  assert.equal(h.detailRequests("projects")[0].params.get("generation"), "gen-1");
+
+  h.setGeneration("gen-2"); // 刷新后服务端发布新快照
+  await h.click("刷新");
+
+  const refreshes = h.requests("/api/usage-stats").filter((r) => r.params.get("refresh") === "1");
+  assert.equal(refreshes.length, 1, "刷新请求带 refresh=1");
+  const reqs = h.detailRequests("projects");
+  assert.equal(reqs.length, 2, "刷新后明细按新代次重取");
+  assert.equal(reqs[1].params.get("generation"), "gen-2");
+  assert.equal(reqs[1].params.get("model"), "model-a");
+});
+
+// ── 运行 ────────────────────────────────────────────────────
+(async () => {
+  let failed = 0;
+  for (const item of TESTS) {
+    try {
+      await item.fn();
+      console.log("  PASS " + item.name);
+    } catch (error) {
+      failed++;
+      const message = String((error && error.message) || error).split("\n").slice(0, 8).join("\n         ");
+      console.log("  FAIL " + item.name + "\n         " + message);
+    }
+  }
+  console.log("\n" + (TESTS.length - failed) + "/" + TESTS.length + " passed");
+  process.exit(failed ? 1 : 0);
+})();
+

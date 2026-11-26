@@ -52,6 +52,13 @@ window.__ModuleLoader__.load({
 		function dateKey(d) {
 			return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 		}
+		// 明细里的「最近活动」：日期 + 时分，按本机时区（与日期键同一套本地时间语义）
+		function fmtDateTime(ms) {
+			const n = Number(ms);
+			if (!Number.isFinite(n) || n <= 0) return "";
+			const d = new Date(n);
+			return dateKey(d) + " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+		}
 		function addDays(key, n) {
 			const p = key.split("-").map(Number);
 			const d = new Date(p[0], p[1] - 1, p[2]);
@@ -655,10 +662,21 @@ window.__ModuleLoader__.load({
 
 		// ---------- 3) 模型用量 ----------
 		// 一刻度 = 1%，段内刻度同色，段名与数值由下方列表承担（窄容器不放外圈标签）
-		function Donut({ days, window: wnd, wide }) {
+		// 列表是下钻入口：点一行 = 用这个「精确模型 ID」看项目明细。
+		// 折叠行「其他 N 个模型」本身不是模型，点它只展开子模型选择器，绝不拿折叠标签去查明细。
+		function Donut({ days, window: wnd, wide, onSelectModel, selectedModel }) {
 			const [boxRef, boxW] = useMeasure();
 			const [active, setActive] = react.useState(null);
+			const [otherOpen, setOtherOpen] = react.useState(false);
 			const [placeTip, clearTip, tipEl] = useTip();
+
+			const pick = (model) => {
+				if (typeof onSelectModel === "function" && model) onSelectModel(model);
+			};
+			const keyActivate = (fn) => (e) => {
+				if (!e) return;
+				if (e.key === "Enter" || e.key === " " || e.key === "Spacebar") { e.preventDefault(); fn(); }
+			};
 
 			const list = modelTotalsIn(days, wnd);
 			const sum = list.reduce((s, m) => s + m.total, 0);
@@ -747,24 +765,166 @@ window.__ModuleLoader__.load({
 							),
 						),
 						element("ul", { className: "ust-models" },
-							segs.map((s) => element("li", {
-								key: s.model,
-								className: "ust-model",
-								style: { opacity: active && active !== s.model ? 0.45 : 1 },
-								onMouseEnter: () => setActive(s.model),
-								onMouseLeave: () => setActive(null),
-							},
-								element("span", { className: "ust-model-name" },
-									element("span", { className: "ust-model-dot " + cB(s.rank) }),
-									element("span", { title: s.children ? s.children.map((c) => c.model).join("、") : s.model }, s.model)),
-								element("span", { className: "ust-model-row" },
-									element("span", { className: "ust-model-sub" }, fmtLarge(s.total)),
-									element("span", { className: "ust-model-val" }, (sum > 0 ? Math.round((s.total / sum) * 100) : 0) + "%")),
-							)),
+							segs.flatMap((s) => {
+								const folded = Array.isArray(s.children) && s.children.length > 0;
+								const selected = !folded && selectedModel === s.model;
+								const row = element("li", {
+									key: s.model,
+									className: "ust-model is-pickable" + (folded ? " is-fold" : "") + (selected ? " is-selected" : ""),
+									style: { opacity: active && active !== s.model ? 0.45 : 1 },
+									role: "button",
+									tabIndex: 0,
+									"aria-label": folded ? "展开其他 " + s.children.length + " 个模型" : "选择模型 " + s.model,
+									"aria-expanded": folded ? (otherOpen ? "true" : "false") : undefined,
+									"aria-current": selected ? "true" : undefined,
+									onClick: () => (folded ? setOtherOpen((v) => !v) : pick(s.model)),
+									onKeyDown: keyActivate(() => (folded ? setOtherOpen((v) => !v) : pick(s.model))),
+									onMouseEnter: () => setActive(s.model),
+									onMouseLeave: () => setActive(null),
+								},
+									element("span", { className: "ust-model-name" },
+										element("span", { className: "ust-model-dot " + cB(s.rank) }),
+										element("span", { title: s.children ? s.children.map((c) => c.model).join("、") : s.model }, s.model)),
+									element("span", { className: "ust-model-row" },
+										element("span", { className: "ust-model-sub" }, fmtLarge(s.total)),
+										element("span", { className: "ust-model-val" }, (sum > 0 ? Math.round((s.total / sum) * 100) : 0) + "%")),
+								);
+								if (!folded || !otherOpen) return [row];
+								// 子模型：每个都是一个独立按钮，选中的是它自己的 ID
+								const kids = element("li", { key: s.model + "-children", className: "ust-model-kids" },
+									element("ul", { className: "ust-model-children" },
+										s.children.map((c) => element("li", {
+											key: c.model,
+											className: "ust-model-child",
+											role: "button",
+											tabIndex: 0,
+											"aria-label": "选择模型 " + c.model,
+											onClick: () => pick(c.model),
+											onKeyDown: keyActivate(() => pick(c.model)),
+										},
+											element("span", { className: "ust-model-child-name" }, c.model),
+											element("span", { className: "ust-model-child-val" }, fmtLarge(c.total))))));
+								return [row, kids];
+							}),
 						),
 					),
 				),
 				tipEl,
+			);
+		}
+
+		// ---------- 4) 明细下钻：模型 → 项目 → 会话 ----------
+		// 明细永远按「已发布快照」取：generation 与 summary 同源，409 就先重取 summary 再重试一次。
+		// 会话列表只读：没有打开/跳转原会话的入口（本功能是本地统计，不是会话导航器）。
+		const DETAIL_PROJECTS = "/api/usage-stats/detail";
+		const DETAIL_SESSIONS = "/api/usage-stats/detail/sessions";
+		const BUCKET_FIELDS = [["输入", "input"], ["输出", "output"], ["缓存读", "cacheRead"], ["缓存写", "cacheWrite"]];
+		const emptyDrill = () => ({ level: "models", model: null, projectKey: null, projectQuery: "", sessionQuery: "", offset: 0, expandedSessionId: null });
+		const emptyProjects = () => ({ loading: false, rows: [], error: null });
+		const emptySessions = () => ({ loading: false, loadingMore: false, rows: [], error: null, nextOffset: null });
+
+		function Drilldown(props) {
+			const p = props;
+			const atSessions = p.level === "sessions";
+			const view = atSessions ? p.sessions : p.projects;
+			const crumbProject = atSessions ? (p.projectLabel || "") : "";
+			const loadingText = atSessions ? "正在加载会话明细…" : "正在加载项目明细…";
+
+			const search = element("input", {
+				className: "ust-search", type: "search",
+				"aria-label": atSessions ? "搜索会话" : "搜索项目",
+				placeholder: atSessions ? "搜索会话标签或 ID" : "搜索项目名或完整路径",
+				value: atSessions ? p.sessionQuery : p.projectQuery,
+				onChange: (e) => (atSessions ? p.onSessionQuery(e.target.value) : p.onProjectQuery(e.target.value)),
+			});
+
+			let body;
+			if (view.loading && !view.rows.length) {
+				body = element("div", { className: "ust-drill-state", role: "status" }, loadingText);
+			} else if (view.error) {
+				body = element("div", { className: "ust-drill-state is-error", role: "alert" },
+					element("span", null, "加载失败：" + view.error),
+					element("button", { className: "ust-btn ust-drill-retry", type: "button", onClick: p.onRetry }, "重试"),
+				);
+			} else if (!view.rows.length) {
+				body = element("div", { className: "ust-drill-state", role: "status" },
+					atSessions
+						? (p.legacyProject ? "该分组只保留历史汇总，没有可展开的会话明细" : "没有匹配的会话")
+						: "没有匹配的项目");
+			} else if (atSessions) {
+				body = element("ul", { className: "ust-drill-list" }, view.rows.map((row) => {
+					const sessionKey = row.id || row.label || "";
+					const display = row.label || row.id || "未知会话";
+					const expanded = p.expandedSessionId !== null && p.expandedSessionId !== undefined && p.expandedSessionId === sessionKey;
+					return element("li", { key: sessionKey, className: "ust-sess" },
+						element("div", { className: "ust-sess-row" },
+							element("span", { className: "ust-sess-label", title: display }, display),
+							element("span", { className: "ust-sess-total", title: fmtFull(row.total) + " tokens" }, fmtLarge(row.total) + " tokens"),
+							row.last > 0 ? element("span", { className: "ust-sess-last" }, "最近活动 " + fmtDateTime(row.last)) : null,
+							element("button", {
+								type: "button", className: "ust-btn ust-btn--ghost ust-sess-exp",
+								"aria-expanded": expanded ? "true" : "false",
+								"aria-label": (expanded ? "收起会话 " : "展开会话 ") + display,
+								onClick: () => p.onToggleSession(sessionKey),
+							}, expanded ? "收起明细" : "查看明细"),
+						),
+						expanded ? element("div", { className: "ust-buckets" },
+							BUCKET_FIELDS.map(([label, field]) => element("div", { key: field, className: "ust-bucket" },
+								element("span", { className: "ust-bucket-lab" }, label),
+								element("span", { className: "ust-bucket-val" }, fmtFull(row[field])),
+							)),
+						) : null,
+					);
+				}));
+			} else {
+				body = element("ul", { className: "ust-drill-list" }, view.rows.map((row) => element("li", { key: String(row.key), className: "ust-proj" },
+					element("button", {
+						type: "button", className: "ust-drill-row",
+						"aria-label": "查看项目 " + (row.cwd || row.label),
+						onClick: () => p.onOpenProject(row),
+					},
+						element("span", { className: "ust-drill-row-main" },
+							element("span", { className: "ust-drill-label" }, row.label),
+							row.cwd ? element("span", { className: "ust-drill-path", title: row.cwd }, row.cwd) : null,
+						),
+						element("span", { className: "ust-drill-nums" },
+							element("span", { className: "ust-drill-total", title: fmtFull(row.total) + " tokens" }, fmtLarge(row.total) + " tokens"),
+							typeof row.sessionCount === "number" ? element("span", { className: "ust-drill-count" }, "会话数 " + fmtFull(row.sessionCount)) : null,
+						),
+					),
+				)));
+			}
+
+			const more = atSessions && !view.loading && !view.error && view.nextOffset !== null && view.nextOffset !== undefined
+				? element("div", { className: "ust-drill-foot" },
+					element("button", { type: "button", className: "ust-btn ust-drill-more", disabled: !!view.loadingMore, onClick: p.onLoadMore },
+						view.loadingMore ? "加载中…" : "加载更多"))
+				: null;
+
+			return element("section", { className: "ust-block ust-drill", "aria-label": "模型明细" },
+				element("div", { className: "ust-drill-head" },
+					element("button", {
+						type: "button", className: "ust-btn ust-btn--ghost ust-drill-back",
+						"aria-label": atSessions ? "返回项目列表" : "返回模型列表",
+						onClick: p.onBack,
+					}, atSessions ? "← 返回项目" : "← 返回模型"),
+					element("div", { className: "ust-drill-crumb" },
+						element("span", { className: "ust-crumb" }, "模型"),
+						element("span", { className: "ust-crumb-sep" }, "/"),
+						element("span", { className: "ust-crumb is-strong" }, p.model || ""),
+						crumbProject ? element("span", { className: "ust-crumb-sep" }, "/") : null,
+						crumbProject ? element("span", { className: "ust-crumb is-strong" }, crumbProject) : null,
+					),
+				),
+				element("div", { className: "ust-block-head" },
+					element("div", null,
+						element("h2", { className: "ust-h2" }, atSessions ? "会话明细" : "项目明细"),
+						element("div", { className: "ust-sub" }, (atSessions ? "会话按 " : "项目按 ") + (p.model || "") + " 在该窗口的 Token 降序"),
+					),
+					element("div", { className: "ust-drill-search" }, search),
+				),
+				body,
+				more,
 			);
 		}
 
@@ -817,15 +977,28 @@ window.__ModuleLoader__.load({
 			const [from, setFrom] = react.useState("");
 			const [to, setTo] = react.useState("");
 			const [progress, setProgress] = react.useState(null);
+			// 下钻状态（契约）：level 决定用哪一层数据；搜索/展开只改本层，不动日期与模型
+			const [detail, setDetail] = react.useState(emptyDrill);
+			const [projectsState, setProjectsState] = react.useState(emptyProjects);
+			const [sessionsState, setSessionsState] = react.useState(emptySessions);
+			// 重试计数：让「重试」按钮能重发同一签名的请求
+			const [detailSeq, setDetailSeq] = react.useState(0);
+			// 手动刷新计数：刷新出新一代快照后，明细要跟着重取（否则会混代显示）
+			const [refreshSeq, setRefreshSeq] = react.useState(0);
+			const projectsSigRef = react.useRef(null);
+			const sessionsSigRef = react.useRef(null);
+			const projectsGenRef = react.useRef(null);
+			const sessionsGenRef = react.useRef(null);
 			// 整页宽度实测：≥900px 时趋势图与模型环图左右并排（窄窗口上下堆叠）
 			const [pageRef, pageW] = useMeasure();
 			const version = useVersionInfo();
 
+			// 返回解析后的 JSON：detail 命中 409 时要读重载 summary 的新 generation
 			const load = react.useCallback(async (force) => {
 				setLoading(true);
+				let json = null;
 				try {
 					let path = "/api/usage-stats" + (force ? "?refresh=1" : "");
-					let json = null;
 					for (let attempt = 0; ; attempt++) {
 						const res = await fetch(path, { credentials: "same-origin" });
 						if (!res.ok) throw new Error("HTTP " + res.status);
@@ -845,8 +1018,10 @@ window.__ModuleLoader__.load({
 					setError(null);
 				} catch (e) {
 					setError(String((e && e.message) || e));
+					json = null;
 				}
 				setLoading(false);
+				return json;
 			}, []);
 
 			react.useEffect(() => { load(false); }, [load]);
@@ -859,6 +1034,165 @@ window.__ModuleLoader__.load({
 				}
 				return resolveWindow(range);
 			}, [range, days]);
+
+			// 明细窗口 = 仪表盘已选窗口的首尾日期键（含端点），不重算「今天」/时区
+			const dateKeys = wnd.dateKeys || [];
+			const fromKey = dateKeys.length ? dateKeys[0] : "";
+			const toKey = dateKeys.length ? dateKeys[dateKeys.length - 1] : "";
+
+			// 明细请求：同源凭据 + 409（快照代次过期）→ 重取 summary 一次 → 用新代次重试一次。
+			// 第二次 409 直接报错，交给界面上的「重试」，绝不自己循环。
+			const loadDetail = react.useCallback(async (path, params, generation) => {
+				const makeUrl = (gen) =>
+					path + "?generation=" + encodeURIComponent(gen)
+					+ "&model=" + encodeURIComponent(params.model)
+					+ "&from=" + encodeURIComponent(params.from)
+					+ "&to=" + encodeURIComponent(params.to)
+					+ (params.projectKey !== undefined ? "&project=" + encodeURIComponent(params.projectKey) : "")
+					+ "&q=" + encodeURIComponent(params.query || "")
+					+ (params.offset !== undefined ? "&offset=" + encodeURIComponent(String(params.offset)) : "");
+				let res = await fetch(makeUrl(generation), { credentials: "same-origin" });
+				if (res.status === 409) {
+					const fresh = await load(false);
+					const next = fresh && typeof fresh.generation === "string" ? fresh.generation : "";
+					if (!next) throw new Error("数据已过期，请点刷新后重试");
+					res = await fetch(makeUrl(next), { credentials: "same-origin" });
+					if (res.status === 409) throw new Error("数据正在更新，请稍后重试");
+				}
+				if (!res.ok) throw new Error("HTTP " + res.status);
+				const json = await res.json();
+				if (!json || json.ok === false) throw new Error((json && json.error) || "响应异常");
+				return json;
+			}, [load]);
+
+			const loadProjects = (opts) => loadDetail(DETAIL_PROJECTS, opts, opts.generation);
+			const loadSessions = (opts) => loadDetail(DETAIL_SESSIONS, opts, opts.generation);
+
+			// 项目层：选择精确模型后加载；搜索/切窗口只按签名重发，不重复请求同一份数据
+			react.useEffect(() => {
+				if (detail.level !== "projects" || !detail.model || !fromKey || !toKey) return;
+				const sig = [detailSeq, refreshSeq, "projects", detail.model, fromKey, toKey, detail.projectQuery].join("\u0001");
+				if (projectsSigRef.current === sig) return;
+				projectsSigRef.current = sig;
+				const generation = data && typeof data.generation === "string" ? data.generation : "";
+				if (!generation) {
+					setProjectsState({ loading: false, rows: [], error: "数据快照不可用，请刷新后重试" });
+					return;
+				}
+				let live = true;
+				setProjectsState((s) => ({ ...s, loading: true, error: null }));
+				loadProjects({ generation, model: detail.model, from: fromKey, to: toKey, query: detail.projectQuery })
+					.then((json) => {
+						if (!live) return;
+						const gen = json && typeof json.generation === "string" ? json.generation : generation;
+						projectsGenRef.current = gen;
+						// 上一层数据来自另一代快照：清掉，避免混代显示（返回时按需重取）
+						if (sessionsGenRef.current && sessionsGenRef.current !== gen) {
+							sessionsSigRef.current = null;
+							sessionsGenRef.current = null;
+							setSessionsState(emptySessions());
+						}
+						setProjectsState({ loading: false, rows: Array.isArray(json.projects) ? json.projects : [], error: null });
+					})
+					.catch((e) => {
+						if (!live) return;
+						setProjectsState({ loading: false, rows: [], error: String((e && e.message) || e) });
+					});
+				return () => { live = false; };
+			}, [detail.level, detail.model, detail.projectQuery, fromKey, toKey, detailSeq, refreshSeq]);
+
+			// 会话层：同一快照/模型/窗口/项目；offset > 0 = 追加下一页
+			react.useEffect(() => {
+				if (detail.level !== "sessions" || !detail.model || !detail.projectKey || !fromKey || !toKey) return;
+				const sig = [detailSeq, refreshSeq, "sessions", detail.model, fromKey, toKey, detail.projectKey, detail.sessionQuery, detail.offset].join("\u0001");
+				if (sessionsSigRef.current === sig) return;
+				sessionsSigRef.current = sig;
+				const generation = data && typeof data.generation === "string" ? data.generation : "";
+				const paging = detail.offset > 0;
+				if (!generation) {
+					setSessionsState({ ...emptySessions(), error: "数据快照不可用，请刷新后重试" });
+					return;
+				}
+				let live = true;
+				setSessionsState((s) => (paging ? { ...s, loadingMore: true, error: null } : { ...emptySessions(), loading: true }));
+				loadSessions({
+					generation, model: detail.model, from: fromKey, to: toKey,
+					projectKey: detail.projectKey, query: detail.sessionQuery, offset: paging ? detail.offset : 0,
+				})
+					.then((json) => {
+						if (!live) return;
+						const gen = json && typeof json.generation === "string" ? json.generation : generation;
+						sessionsGenRef.current = gen;
+						if (projectsGenRef.current && projectsGenRef.current !== gen) {
+							projectsSigRef.current = null;
+							projectsGenRef.current = null;
+							setProjectsState(emptyProjects());
+						}
+						const rows = Array.isArray(json.sessions) ? json.sessions : [];
+						const nextOffset = typeof json.nextOffset === "number" ? json.nextOffset : null;
+						setSessionsState((s) => ({
+							loading: false, loadingMore: false,
+							rows: paging ? s.rows.concat(rows) : rows,
+							nextOffset,
+							error: null,
+						}));
+					})
+					.catch((e) => {
+						if (!live) return;
+						setSessionsState((s) => ({ ...s, loading: false, loadingMore: false, error: String((e && e.message) || e) }));
+					});
+				return () => { live = false; };
+			}, [detail.level, detail.model, detail.projectKey, detail.sessionQuery, detail.offset, fromKey, toKey, detailSeq, refreshSeq]);
+
+			// 换日期范围（含自定义应用）：下钻回到 models 并清掉选择/搜索，日期与模型不互相污染
+			const changeRange = (next) => {
+				projectsSigRef.current = null;
+				sessionsSigRef.current = null;
+				projectsGenRef.current = null;
+				sessionsGenRef.current = null;
+				setRange(next);
+				setShowCustom(false);
+				setDetail(emptyDrill());
+				setProjectsState(emptyProjects());
+				setSessionsState(emptySessions());
+			};
+			const selectModel = (modelId) => {
+				if (!modelId || !dateKeys.length) return; // 空窗口不开始下钻
+				projectsSigRef.current = null;
+				sessionsSigRef.current = null;
+				setProjectsState(emptyProjects());
+				setSessionsState(emptySessions());
+				setDetail({ level: "projects", model: modelId, projectKey: null, projectQuery: "", sessionQuery: "", offset: 0, expandedSessionId: null });
+			};
+			const openProject = (row) => {
+				sessionsSigRef.current = null;
+				setSessionsState(emptySessions());
+				setDetail((d) => ({ ...d, level: "sessions", projectKey: row.key, sessionQuery: "", offset: 0, expandedSessionId: null }));
+			};
+			const backDetail = () => {
+				if (detail.level === "sessions") {
+					setDetail((d) => ({ ...d, level: "projects", projectKey: null, sessionQuery: "", offset: 0, expandedSessionId: null }));
+					return;
+				}
+				setDetail((d) => ({ ...d, level: "models", projectKey: null, projectQuery: "", sessionQuery: "", offset: 0, expandedSessionId: null }));
+			};
+			const changeProjectQuery = (value) => setDetail((d) => ({ ...d, projectQuery: value }));
+			const changeSessionQuery = (value) => setDetail((d) => ({ ...d, sessionQuery: value, offset: 0, expandedSessionId: null }));
+			const toggleSession = (sessionKey) => setDetail((d) => ({ ...d, expandedSessionId: d.expandedSessionId === sessionKey ? null : sessionKey }));
+			const loadMoreSessions = () => {
+				const next = sessionsState.nextOffset;
+				if (next === null || next === undefined) return;
+				setDetail((d) => ({ ...d, offset: next }));
+			};
+			const retryDetail = () => setDetailSeq((n) => n + 1);
+			// 手动刷新 = 新快照：等 summary 真的换成新一代，再让两层面板按新代次重取
+			const refreshAll = () => {
+				projectsSigRef.current = null;
+				sessionsSigRef.current = null;
+				projectsGenRef.current = null;
+				sessionsGenRef.current = null;
+				load(true).then((json) => { if (json) setRefreshSeq((n) => n + 1); });
+			};
 
 			if (loading && !data) {
 				const label = progress && progress.total > 0
@@ -874,7 +1208,7 @@ window.__ModuleLoader__.load({
 				return element("div", { className: "ust-root ust-page", ref: pageRef },
 					element("div", { className: "ust-warn" }, "加载失败：" + error),
 					element("div", { className: "ust-actions", style: { marginTop: 16 } },
-						element("button", { className: "ust-btn", onClick: () => load(true) }, "重试")),
+						element("button", { className: "ust-btn", onClick: refreshAll }, "重试")),
 				);
 			}
 
@@ -887,6 +1221,10 @@ window.__ModuleLoader__.load({
 				: "";
 			const avgPerActive = stats.activeDays > 0 ? stats.total / stats.activeDays : 0;
 			const invalid = !!(from && to && from > to);
+			// 会话层用来判断 legacy 分组（只有汇总、没有会话身份）
+			const currentProject = detail.projectKey === null
+				? null
+				: (projectsState.rows.find((row) => row.key === detail.projectKey) || null);
 
 			return element("div", { className: "ust-root ust-page", ref: pageRef },
 				element(SummaryMetrics, { summary: data.summary }),
@@ -897,7 +1235,7 @@ window.__ModuleLoader__.load({
 							RANGES.map((r) => element("span", {
 								key: r.id, role: "tab", "aria-selected": range.id === r.id,
 								className: "ust-tab" + (range.id === r.id ? " active" : ""),
-								onClick: () => { setRange({ id: r.id }); setShowCustom(false); },
+								onClick: () => changeRange({ id: r.id }),
 							}, r.label)),
 							element("span", {
 								role: "tab", "aria-selected": range.id === "custom",
@@ -917,7 +1255,7 @@ window.__ModuleLoader__.load({
 								element("button", {
 									className: "ust-btn ust-btn--primary",
 									disabled: !(from && to) || invalid,
-									onClick: () => { setRange({ id: "custom", from, to }); setShowCustom(false); },
+									onClick: () => changeRange({ id: "custom", from, to }),
 								}, "应用"),
 							),
 						) : null,
@@ -935,7 +1273,29 @@ window.__ModuleLoader__.load({
 				data.warnings && data.warnings.length > 0 ? element("div", { className: "ust-warn" }, data.warnings.join("；")) : null,
 				hasData ? element(Heatmap, { days, window: wnd }) : null,
 				hasData && wnd.dateKeys.length > 0 ? element(Trend, { days, window: wnd }) : null,
-				hasData && wnd.dateKeys.length > 0 ? element(Donut, { days, window: wnd, wide: (pageW || 0) >= 980 }) : null,
+				hasData && wnd.dateKeys.length > 0 ? element(Donut, {
+					days, window: wnd, wide: (pageW || 0) >= 980,
+					onSelectModel: selectModel,
+					selectedModel: detail.model,
+				}) : null,
+				detail.level !== "models" ? element(Drilldown, {
+					level: detail.level,
+					model: detail.model,
+					projectLabel: currentProject ? currentProject.label : "",
+					legacyProject: !!(currentProject && currentProject.legacy),
+					projectQuery: detail.projectQuery,
+					sessionQuery: detail.sessionQuery,
+					expandedSessionId: detail.expandedSessionId,
+					projects: projectsState,
+					sessions: sessionsState,
+					onBack: backDetail,
+					onProjectQuery: changeProjectQuery,
+					onSessionQuery: changeSessionQuery,
+					onOpenProject: openProject,
+					onToggleSession: toggleSession,
+					onRetry: retryDetail,
+					onLoadMore: loadMoreSessions,
+				}) : null,
 				version && version.updateAvailable && version.latest ? element(UpdateBar, { info: version }) : null,
 				element("div", { className: "ust-footer" },
 					element("div", { className: "ust-meta" },
@@ -945,7 +1305,7 @@ window.__ModuleLoader__.load({
 							: null,
 					),
 					element("button", {
-						className: "ust-btn", disabled: loading, onClick: () => load(true),
+						className: "ust-btn", disabled: loading, onClick: refreshAll,
 						title: "重新扫描本机全部会话记录",
 					},
 						element("span", { className: "ust-btn-ico" + (loading ? " is-spin" : "") }, element(IconRefresh)),
