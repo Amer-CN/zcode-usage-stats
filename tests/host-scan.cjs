@@ -337,6 +337,55 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   assert.equal(rebuiltDetail.status, 200);
   assert.equal(sumProjects(rebuiltDetail.json.projects), 25, "重建快照的明细同样可用");
 
+  // ---- 快照兜底恢复：账本缺失/损坏但快照完整时，已保留（含已删除源）的会话不能丢 ----
+  // 真实触发：atomicWrite 在 rename 失败时退化为直接覆盖，进程终止会留下截断的 state。
+  // 这里的语料里 s2 的源文件已删除，只有账本还记着它的 36 tokens。
+  const snapshotPath = path.join(CACHE, "usage-stats-snapshot.json");
+  // 顺带覆盖「旧快照没有 key 字段」：剥离 key 后仍必须能恢复（按稳定 id 派生键）
+  const legacySnapshotFile = readJson(snapshotPath);
+  for (const row of legacySnapshotFile.sessions) delete row.key;
+  fs.writeFileSync(snapshotPath, JSON.stringify(legacySnapshotFile));
+  assert.equal(legacySnapshotFile.sessions.length, 2);
+  fs.writeFileSync(path.join(CACHE, "usage-stats-state.json"), '{"schema":4,"sessions":{"id:session-aaa"');
+
+  const recoverCtx = makeCtx();
+  const recoverMod = await import(ENTRY + "?snapshot-recover=1");
+  recoverMod.apply(recoverCtx.ctx);
+  // 启动：快照照常发布（含已删除源的贡献），账本由快照恢复
+  const recoveredBefore = await call(recoverCtx.routes, "/api/usage-stats", null);
+  assert.equal(recoveredBefore.status, 200);
+  assert.equal(recoveredBefore.json.grandTotal, 61, "启动先服务完整快照（含已删除源的会话）");
+  assert.equal(recoveredBefore.json.sessionCount, 2);
+  assert.equal(recoveredBefore.json.refreshing, false, "账本恢复不阻塞首屏，也不自动扫描");
+  const recoveredDetail = await call(recoverCtx.routes, "/api/usage-stats/detail", {
+    generation: recoveredBefore.json.generation, model: "model-b", from: DAY1, to: DAY1,
+  });
+  assert.equal(recoveredDetail.status, 200);
+  assert.equal(sumProjects(recoveredDetail.json.projects), 36, "启动明细里仍有已删除源的会话");
+
+  // 完整扫描：恢复的保留贡献必须原样留在新账本/新快照里（RED 时会掉到 25）
+  const recoveredScan = await query(recoverCtx.routes, "?refresh=1");
+  assert.equal(recoveredScan.grandTotal, 61, "刷新扫描不得丢掉快照里保留的贡献");
+  assert.equal(recoveredScan.sessionCount, 2);
+  assert.equal(recoveredScan.messageCount, 3);
+  assert.equal(summaryModelTotal(recoveredScan, DAY1, "model-a"), 25);
+  assert.equal(summaryModelTotal(recoveredScan, DAY1, "model-b"), 36, "已删除源的 model-b 仍是 36");
+  assert.notEqual(recoveredScan.generation, recoveredBefore.json.generation, "扫描发布新代次");
+  const recoveredState = readJson(path.join(CACHE, "usage-stats-state.json"));
+  assert.equal(recoveredState.schema, 4, "恢复后的账本是 v4（不是半迁移）");
+  assert.deepEqual(Object.keys(recoveredState.sessions).sort(), ["id:session-aaa", "id:session-bbb"].sort(),
+    "恢复的会话 + 本轮重读的会话都在账本里");
+  assert.equal(recoveredState.sessions["id:session-bbb"].sourcePath, null, "恢复行没有源路径（保留但不可重读）");
+  assert.deepEqual(recoveredState.sessions["id:session-bbb"].u[DAY]["model-b"], [20, 10, 4, 2],
+    "恢复的保留贡献原样留给下一次扫描");
+  assert.deepEqual(Object.keys(recoveredState.sources), [f1], "源索引仍只指向现存文件");
+  const recoveredDetailAfter = await call(recoverCtx.routes, "/api/usage-stats/detail", {
+    generation: recoveredScan.generation, model: "model-b", from: DAY1, to: DAY1,
+  });
+  assert.equal(recoveredDetailAfter.status, 200);
+  assert.equal(sumProjects(recoveredDetailAfter.json.projects), 36, "新快照继续服务保留会话的明细");
+  console.log("  ok  testSnapshotRecoversRetainedLedgerWhenStateLost：账本丢失时从快照恢复保留贡献");
+
   // ---- v3 → v4 迁移：独立 DSH_HOME / 缓存目录，不影响主流程的 61/36/2 ----
   const HOME2 = path.join(TMP, "home2");
   const SESSIONS2 = path.join(HOME2, "sessions");
@@ -527,8 +576,11 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
     assert.deepEqual(Object.keys(stateAfterArchivedRestore.sources).sort(), [fLive, gonePath].sort());
 
     // ---- 迁移遇到超时：保留磁盘上的 schema-3 状态，下一次完整扫描再迁移（R4）----
+    // 同时清掉上一轮发布的快照，回到「只有 v3 状态 + 旧缓存」的升级前现场；
+    // 否则新的启动规则会优先用快照恢复账本，这个用例就不再覆盖 v3 迁移了。
     fs.writeFileSync(path.join(CACHE2, "usage-stats-state.json"), JSON.stringify(seedState3));
     fs.writeFileSync(path.join(CACHE2, "usage-stats-cache.json"), JSON.stringify(seedCache3));
+    fs.rmSync(path.join(CACHE2, "usage-stats-snapshot.json"), { force: true });
     process.env.USAGE_STATS_SCAN_TIMEOUT_MS = "0";
     const timeoutMigrateCtx = makeCtx();
     const timeoutMigrateMod = await import(ENTRY + "?migrate-timeout=1");

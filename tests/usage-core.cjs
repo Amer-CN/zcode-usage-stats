@@ -91,8 +91,9 @@ test("导出齐全：Task 1 的纯函数接口 + Task 2 的账本/迁移接口 +
     // Task 2：稳定会话键、v3→v4 迁移、只清源索引的纯函数
     "sessionKeyFor", "sourceFallbackKey", "createSessionRecord", "emptyLegacy",
     "migrateV3State", "pruneMissingSources",
-    // Task 3：明细分页、legacy 兜底、项目行排序
+    // Task 3：明细分页、legacy 兜底、项目行排序、快照恢复账本
     "sessionPage", "legacyFromCache", "legacyUsageForWindow", "sortProjectRows",
+    "stateFromSnapshot",
   ]) {
     assert.equal(typeof core[name], "function", `lib/usage-core.mjs 缺少导出 ${name}`);
   }
@@ -812,6 +813,80 @@ test("testPruneMissingSourcesKeepsRetainedContribution：只清源索引，账�
   assert.equal(bare.label, null);
   assert.equal(bare.m, 0);
   assert.deepEqual(bare.t, {});
+});
+
+test("testStateFromSnapshotRecoversLedgerFromPublishedRows：快照 → v4 账本（键不丢不撞）", () => {
+  const snapshot = {
+    sessions: [
+      // 新快照：行自带 map key
+      {
+        key: "id:session-a", id: "session-a", cwd: "/w/a", label: null, created: 1, last: 2, ver: 4, m: 1,
+        t: { [MIG_DAY]: 1 }, u: { [MIG_DAY]: { [MODEL]: [1, 2, 3, 4] } }, h: {},
+      },
+      // 旧快照：没有 key，靠稳定 id 派生
+      {
+        id: "session-b", cwd: null, label: "标题", created: 3, last: 4, ver: 4, m: 1,
+        t: {}, u: { [MIG_DAY]: { [MODEL]: [5, 0, 0, 0] } }, h: {},
+      },
+      // id 也没有（旧格式）：不能都挤到同一个 null 键上，必须按快照顺序得到确定性合成键
+      { id: null, cwd: null, label: null, u: { [MIG_DAY]: { [MODEL]: [7, 0, 0, 0] } }, h: {} },
+      { id: null, u: { [MIG_DAY]: { [MODEL]: [8, 0, 0, 0] } }, h: {} },
+    ],
+    legacy: {
+      u: { [MIG_DAY]: { "model-other": [3, 0, 0, 0] } },
+      t: { [MIG_DAY]: 2 },
+      messageCount: 4,
+      sessionCount: 2,
+    },
+  };
+
+  const state = core.stateFromSnapshot(snapshot);
+  assert.equal(state.schema, 4, "恢复产物是 v4 账本");
+  assert.deepEqual(state.sources, {}, "快照没有源路径，恢复后不索引任何源");
+  assert.deepEqual(
+    Object.keys(state.sessions),
+    ["id:session-a", "id:session-b", "snapshot:2", "snapshot:3"],
+    "行自带 key 优先；旧快照按 id 派生；id-less 行得到各不相同的合成键",
+  );
+  assert.deepEqual(state.sessions["id:session-a"].u[MIG_DAY][MODEL], [1, 2, 3, 4], "四桶原样恢复");
+  assert.equal(state.sessions["id:session-a"].sourcePath, null, "没有源路径");
+  assert.equal(state.sessions["id:session-a"].sourceRev, null);
+  assert.equal(state.sessions["id:session-b"].cwd, null, "缺 cwd 保持 null，不猜");
+  assert.equal(state.sessions["id:session-b"].label, "标题", "有可靠 label 就保留");
+  assert.deepEqual(state.sessions["snapshot:2"].u[MIG_DAY][MODEL], [7, 0, 0, 0]);
+  assert.equal(state.sessions["snapshot:3"].u[MIG_DAY][MODEL][0], 8);
+  assert.equal(state.sessions["snapshot:2"].id, null, "id-less 行不编造 id");
+  assert.deepEqual(state.legacy, snapshot.legacy, "legacy 残差原样随账本恢复");
+  assert.deepEqual(state.legacy.u, { [MIG_DAY]: { "model-other": [3, 0, 0, 0] } });
+
+  // 同一份快照恢复两次得到完全一致的键（确定性，不会随机漂移）
+  assert.deepEqual(Object.keys(core.stateFromSnapshot(snapshot).sessions), Object.keys(state.sessions));
+
+  // legacy-only 快照（sessions 为空）→ 空账本；宿主不会用它当账本（否则旧缓存残差会重复计）
+  const legacyOnly = core.stateFromSnapshot({ sessions: [], legacy: snapshot.legacy });
+  assert.deepEqual(legacyOnly.sessions, {});
+  assert.deepEqual(legacyOnly.legacy, snapshot.legacy);
+
+  // 畸形输入不抛异常；字段类型错误补 null/0/{}，数字字符串可接受
+  for (const bad of [null, undefined, {}, "x", 42, { sessions: "nope" }, { sessions: [null, 42] }]) {
+    const out = core.stateFromSnapshot(bad);
+    assert.equal(out.schema, 4);
+    assert.deepEqual(out.sessions, {});
+    assert.deepEqual(out.legacy, EMPTY_LEGACY);
+  }
+  const coerced = core.stateFromSnapshot({
+    sessions: [{ key: "id:z", id: "z", created: "5", last: "6", ver: "4", m: "2", t: "nope", u: null }],
+  });
+  assert.equal(coerced.sessions["id:z"].created, 5);
+  assert.equal(coerced.sessions["id:z"].last, 6);
+  assert.equal(coerced.sessions["id:z"].ver, 4);
+  assert.equal(coerced.sessions["id:z"].m, 2);
+  assert.deepEqual(coerced.sessions["id:z"].t, {});
+  assert.deepEqual(coerced.sessions["id:z"].u, {});
+
+  // 空字符串 key 视为没有 key（按稳定 id 派生）
+  const emptyKey = core.stateFromSnapshot({ sessions: [{ key: "", id: "session-x" }] });
+  assert.deepEqual(Object.keys(emptyKey.sessions), ["id:session-x"]);
 });
 
 test("testSessionPageFiltersSortsAndPages：会话分页（桶/排序/项目/搜索/offset）", () => {
