@@ -330,6 +330,7 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
     const goneKey = "path:" + gonePath.replace(/\\/g, "/");
     assert.deepEqual(Object.keys(state4.sessions).sort(), ["id:session-live", goneKey].sort());
     assert.equal(state4.sessions["id:session-live"].cwd, "C:\\live-proj", "可读行映射到稳定 id 并保留 cwd");
+    assert.equal(state4.sessions["id:session-live"].created, t0, "createdAt 随解析结果进账本（移动折叠靠它匹配）");
     assert.equal(state4.sessions["id:session-live"].sourcePath, fLive);
     assert.equal(state4.sessions[goneKey].id, null, "只有数字的旧行不编造 id");
     assert.equal(state4.sessions[goneKey].cwd, null, "缺 cwd 就是 null");

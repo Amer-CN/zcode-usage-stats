@@ -625,6 +625,88 @@ test("testMigrateV3StateAndCacheReconcilesWithoutDoubleCounting：迁移保留�
   assert.deepEqual(pathTie.sources.b, { rev: "rb", sessionKey: "id:session-tie" });
 });
 
+test("testMovedV3RowFoldsIntoLiveSessionByCreated：移动过的旧行按 createdAt 折进 live，不重复", () => {
+  const created = 1_700_000_000_000;
+  const oldPath = sessionPath("proj-old", "session.v3");
+  const livePath = sessionPath("proj-new", "session.v4");
+  const liveCwd = cwdUnder(ROOT_WORK, "moved");
+  const liveParsed = {
+    m: 2, t: { [MIG_DAY]: 2 }, u: { [MIG_DAY]: { [MODEL]: [8, 0, 0, 0] } }, h: {},
+    last: created + 5_000, created, ver: 4, id: "session-moved", cwd: liveCwd,
+  };
+  // 旧状态只有移动前那条路径的记录（没有 id/cwd，数字还停在旧扫描），
+  // live 在另一条路径上解析出同一个 createdAt 和 id —— 这是同一个会话被移动。
+  const stateV3 = {
+    schema: 3,
+    files: {
+      [oldPath]: {
+        rev: "old-1", m: 1, t: { [MIG_DAY]: 1 }, u: { [MIG_DAY]: { [MODEL]: [5, 0, 0, 0] } },
+        h: {}, last: created + 1_000, created, ver: 3,
+      },
+    },
+  };
+  const liveSessions = [
+    { path: livePath, rev: "new-1", size: 200, mtimeMs: 1_000, id: "session-moved", cwd: liveCwd, label: null, parsed: liveParsed },
+  ];
+  const migrated = core.migrateV3State({ stateV3, cacheV3: null, liveSessions });
+  assert.deepEqual(Object.keys(migrated.sessions), ["id:session-moved"], "旧行折进 live，只剩一份贡献");
+  assert.deepEqual(migrated.sessions["id:session-moved"].u[MIG_DAY][MODEL], [8, 0, 0, 0], "贡献取 live 解析结果，不是旧行 + live");
+  assert.equal(migrated.sessions["id:session-moved"].m, 2);
+  assert.equal(migrated.sessions["id:session-moved"].sourcePath, livePath);
+  assert.equal(migrated.sessions[core.sourceFallbackKey(oldPath)], undefined, "回退行必须消失");
+  assert.deepEqual(Object.keys(migrated.sources), [livePath], "源索引只引用 live 路径");
+
+  // 没有 live 对应（归档/永久删除）：数字贡献照旧保留，身份诚实不可用
+  const archived = core.migrateV3State({ stateV3, cacheV3: null, liveSessions: [] });
+  const fallback = archived.sessions[core.sourceFallbackKey(oldPath)];
+  assert.ok(fallback, "归档的旧行不能丢");
+  assert.deepEqual(fallback.u[MIG_DAY][MODEL], [5, 0, 0, 0]);
+  assert.equal(fallback.id, null);
+  assert.equal(fallback.cwd, null);
+
+  // createdAt 对不上：两条都是独立贡献，不折
+  const otherParsed = { ...liveParsed, created: created - 1, id: "session-other" };
+  const notMatched = core.migrateV3State({
+    stateV3,
+    cacheV3: null,
+    liveSessions: [
+      { path: livePath, rev: "new-1", size: 200, mtimeMs: 1_000, id: "session-other", cwd: liveCwd, label: null, parsed: otherParsed },
+    ],
+  });
+  assert.equal(notMatched.sessions[core.sourceFallbackKey(oldPath)].u[MIG_DAY][MODEL][0], 5, "createdAt 不同不折叠");
+  assert.equal(notMatched.sessions["id:session-other"].u[MIG_DAY][MODEL][0], 8);
+
+  // 歧义：两个未按路径关联的 live 会话共享同一个 createdAt → 不猜，保留回退行
+  const ambiguousLiveA = sessionPath("proj-a2", "session.v4");
+  const ambiguousLiveB = sessionPath("proj-b2", "session.v4");
+  const ambiguous = core.migrateV3State({
+    stateV3,
+    cacheV3: null,
+    liveSessions: [
+      { path: ambiguousLiveA, rev: "a", size: 10, mtimeMs: 10, id: "session-a", cwd: liveCwd, label: null, parsed: { ...liveParsed, id: "session-a" } },
+      { path: ambiguousLiveB, rev: "b", size: 10, mtimeMs: 20, id: "session-b", cwd: liveCwd, label: null, parsed: { ...liveParsed, id: "session-b", u: { [MIG_DAY]: { [MODEL]: [1, 0, 0, 0] } } } },
+    ],
+  });
+  assert.equal(Object.keys(ambiguous.sessions).length, 3, "两个 live + 一个回退行");
+  const ambiguousFallback = ambiguous.sessions[core.sourceFallbackKey(oldPath)];
+  assert.equal(ambiguousFallback.id, null);
+  assert.equal(ambiguousFallback.cwd, null);
+  assert.deepEqual(ambiguousFallback.u[MIG_DAY][MODEL], [5, 0, 0, 0], "歧义时保留旧行数字，不猜");
+
+  // createdAt 缺失（0）不参与匹配，即使 live 也是 0
+  const noCreated = core.migrateV3State({
+    stateV3: {
+      schema: 3,
+      files: { [oldPath]: { m: 1, t: {}, u: { [MIG_DAY]: { [MODEL]: [2, 0, 0, 0] } }, h: {}, created: 0, ver: 3 } },
+    },
+    cacheV3: null,
+    liveSessions: [
+      { path: livePath, rev: "n", size: 10, mtimeMs: 10, id: "session-nocreated", cwd: liveCwd, label: null, parsed: { ...liveParsed, id: "session-nocreated", created: 0 } },
+    ],
+  });
+  assert.equal(Object.keys(noCreated.sessions).length, 2, "createdAt 缺失/为 0 时不折叠");
+});
+
 test("testPruneMissingSourcesKeepsRetainedContribution：只清源索引，账本贡献保留", () => {
   const state = {
     schema: 4,
