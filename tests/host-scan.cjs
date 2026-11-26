@@ -1,4 +1,4 @@
-/* 宿主侧扫描回归：按会话 id 保留账本 + 按文件增量复用 + v3→v4 迁移
+/* 宿主侧扫描回归：按会话 id 保留账本 + 按文件增量复用 + v3→v4 迁移 + 快照/明细接口
  * 用真实 zstd 会话文件跑一遍 apply()/HTTP handler，不依赖 DSH 运行时。
  */
 const assert = require("node:assert/strict");
@@ -18,6 +18,15 @@ process.env.USAGE_STATS_CACHE_DIR = CACHE;
 process.env.USAGE_STATS_SCAN_TIMEOUT_MS = "30000";
 
 const ENTRY = pathToFileURL(path.join(__dirname, "..", "lib", "index.mjs")).href;
+const CORE_URL = pathToFileURL(path.join(__dirname, "..", "lib", "usage-core.mjs")).href;
+const IS_WIN = process.platform === "win32";
+const projPath = (...parts) => (IS_WIN ? `C:\\usage-proj\\${parts.join("\\")}` : `/usage-proj/${parts.join("/")}`);
+const DAY1 = "2026-10-28";
+const DAY2 = "2026-10-29";
+const DAY3 = "2026-11-30";
+const D1 = new Date(2026, 9, 28, 10, 0, 0).getTime();
+const D2 = new Date(2026, 9, 29, 11, 0, 0).getTime();
+const D3 = new Date(2026, 10, 30, 12, 0, 0).getTime();
 
 const S1 = path.join(SESSIONS, "proj-a", "session-aaa");
 const S2 = path.join(SESSIONS, "proj-b", "session-bbb");
@@ -95,11 +104,11 @@ function makeRes() {
 }
 
 // 每个「模块实例 + 路由表」都独立：重启测试要新 import 一份模块
-function makeCtx() {
+function makeCtx(rejection) {
   const routes = new Map();
   const ctx = {
     webServer: { register(r) { routes.set(r.path, r); } },
-    connection: { requestRejection() { return undefined; } },
+    connection: { requestRejection() { return rejection; } },
     get(name) { return name === "profileContext" ? { name: "test", dir: PROFILE } : null; },
   };
   return { ctx, routes };
@@ -121,13 +130,47 @@ async function query(routes, search = "") {
   throw new Error("扫描未在预期时间内完成");
 }
 
+// 直接打某个端点（明细/认证测试用），返回状态码与解析后的 JSON
+async function call(routes, routePath, params) {
+  const route = routes.get(routePath);
+  assert.ok(route, `注册了 ${routePath} 路由`);
+  assert.equal(route.kind, "exact", `${routePath} 是 exact 路由`);
+  const search = params ? "?" + new URLSearchParams(params).toString() : "";
+  const res = makeRes();
+  await route.handler({ url: routePath + search, headers: {} }, res);
+  let json = null;
+  try { json = JSON.parse(res.body); } catch { /* 认证失败是纯文本 */ }
+  return { status: res.statusCode, body: res.body, json };
+}
+
+// 等后台刷新发布新的一代（不是 refresh 的那次同步响应）
+async function waitForGeneration(routes, previous, label) {
+  for (let attempt = 0; attempt < 300; attempt++) {
+    const summary = await query(routes);
+    if (!summary.refreshing && summary.generation && summary.generation !== previous) return summary;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`${label}：刷新未在预期时间内发布新 generation`);
+}
+
 function totalsOf(data) {
   return Object.fromEntries((data.totals || []).map((m) => [m.model, m.total]));
+}
+
+function sumProjects(projects) {
+  return projects.reduce((sum, row) => sum + row.total, 0);
+}
+
+function summaryModelTotal(summary, date, model) {
+  const day = (summary.days || []).find((d) => d.date === date);
+  const row = day ? (day.byModel || []).find((m) => m.model === model) : null;
+  return row ? row.total : 0;
 }
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 
 (async () => {
+  const core = await import(CORE_URL);
   const main = makeCtx();
   const mod = await import(ENTRY);
   mod.apply(main.ctx);
@@ -135,6 +178,10 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   assert.equal(main.routes.get("/api/usage-stats").kind, "exact");
   assert.equal(main.routes.get("/api/usage-stats").path, "/api/usage-stats");
   assert.ok(main.routes.get("/api/usage-stats/version"), "注册了 /api/usage-stats/version 路由");
+  for (const detailPath of ["/api/usage-stats/detail", "/api/usage-stats/detail/sessions"]) {
+    assert.ok(main.routes.get(detailPath), `注册了 ${detailPath} 路由`);
+    assert.equal(main.routes.get(detailPath).kind, "exact", `${detailPath} 是 exact 路由`);
+  }
 
   // 首次：全量扫描
   const first = await query(main.routes, "?refresh=1");
@@ -147,12 +194,16 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   assert.equal(first.grandTotal, 54);
   assert.equal(first.partial, false);
   assert.ok(first.scan.read === 2, "首次读取 2 个会话");
+  assert.equal(typeof first.generation, "string");
+  assert.ok(first.generation.length > 0, "summary 带 generation");
+  assert.equal(first.schemaVersion, 4, "summary schemaVersion 升到 4");
 
   // 第二次：未变化 → 全部复用
   const second = await query(main.routes, "?refresh=1");
   assert.deepEqual(totalsOf(second), totalsOf(first));
   assert.equal(second.scan.read, 0, "增量扫描不重读");
   assert.equal(second.scan.reused, 2);
+  assert.notEqual(second.generation, first.generation, "每次成功发布都是新一代 generation");
 
   // 给 s1 追加一个 turn（新 zstd 帧）：只重读 s1，总数增加 7
   const appended = [
@@ -245,10 +296,46 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   assert.equal(afterRestartRefresh.grandTotal, 61, "重启后再刷新仍不变");
   assert.equal(afterRestartRefresh.sessionCount, 2);
 
-  const cache = readJson(path.join(CACHE, "usage-stats-cache.json"));
-  assert.equal(cache.schemaVersion, 3, "本任务暂不提升缓存 schema（Task 3 才到 4）");
-  assert.equal(cache.grandTotal, 61);
-  assert.equal(cache.sessionCount, 2);
+  // 发布产物：不可变快照（schema 1 + generation），旧的 usage-stats-cache.json 不再写
+  assert.equal(fs.existsSync(path.join(CACHE, "usage-stats-cache.json")), false,
+    "T3 起不再写 usage-stats-cache.json（快照取代它）");
+  const snapshot = readJson(path.join(CACHE, "usage-stats-snapshot.json"));
+  assert.equal(snapshot.schemaVersion, 1, "快照文件 schema 1");
+  assert.equal(typeof snapshot.generation, "string");
+  assert.ok(snapshot.generation.length > 0, "快照带 generation");
+  assert.equal(snapshot.summary.schemaVersion, 4, "summary 的 schemaVersion 升到 4");
+  assert.equal(snapshot.summary.grandTotal, 61);
+  assert.equal(snapshot.summary.sessionCount, 2);
+  assert.ok(Array.isArray(snapshot.sessions), "快照带明细会话数组");
+  assert.equal(snapshot.sessions.length, 2, "已删除源的贡献仍保留在快照明细里");
+  for (const record of snapshot.sessions) {
+    assert.equal(record.sourcePath, undefined, "快照不发布扫描内部路径");
+    assert.equal(record.sourceRev, undefined);
+    for (const field of ["id", "cwd", "label", "created", "last", "ver", "m", "t", "u", "h"]) {
+      assert.ok(Object.prototype.hasOwnProperty.call(record, field), `快照会话含 ${field}`);
+    }
+  }
+  assert.ok(snapshot.legacy && typeof snapshot.legacy === "object", "快照带 legacy 残差");
+
+  // ---- 快照文件丢失但 v4 账本在：启动直接从账本重建并发布，不重扫日志 ----
+  fs.rmSync(path.join(CACHE, "usage-stats-snapshot.json"));
+  const rebuildCtx = makeCtx();
+  const rebuildMod = await import(ENTRY + "?snapshot-rebuild=1");
+  rebuildMod.apply(rebuildCtx.ctx);
+  const rebuilt = await call(rebuildCtx.routes, "/api/usage-stats", null);
+  assert.equal(rebuilt.status, 200);
+  assert.equal(rebuilt.json.grandTotal, 61, "v4 账本重建快照不改总量");
+  assert.equal(rebuilt.json.sessionCount, 2);
+  assert.equal(rebuilt.json.refreshing, false, "账本重建不触发扫描");
+  assert.ok(rebuilt.json.generation, "重建也是一个完整 generation");
+  const rebuiltFile = readJson(path.join(CACHE, "usage-stats-snapshot.json"));
+  assert.equal(rebuiltFile.schemaVersion, 1, "重建后快照文件重新落盘");
+  assert.equal(rebuiltFile.generation, rebuilt.json.generation);
+  const rebuiltDetail = await call(rebuildCtx.routes, "/api/usage-stats/detail", {
+    generation: rebuilt.json.generation, model: "model-a", from: DAY1, to: DAY1,
+  });
+  assert.equal(rebuiltDetail.status, 200);
+  assert.equal(sumProjects(rebuiltDetail.json.projects), 25, "重建快照的明细同样可用");
 
   // ---- v3 → v4 迁移：独立 DSH_HOME / 缓存目录，不影响主流程的 61/36/2 ----
   const HOME2 = path.join(TMP, "home2");
@@ -326,6 +413,67 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
     assert.equal(migrated.days[0].turns, 5, "账本 3 turn + 残差 2 turn");
     assert.equal(migrated.days[0].total, 20);
     assert.equal(migrated.summary.totalTokens, 20);
+    assert.equal(migrated.schemaVersion, 4, "迁移后的发布 summary 是 schema 4");
+    assert.ok(migrated.generation, "迁移发布带 generation");
+
+    // ---- Task 3: legacy 残差在明细里是显式的「仅历史汇总」项目 ----
+    {
+      const gen = migrated.generation;
+      const legacyParams = { generation: gen, model: "model-other", from: DAY, to: DAY };
+      const legacyDetail = await call(migrateCtx.routes, "/api/usage-stats/detail", legacyParams);
+      assert.equal(legacyDetail.status, 200);
+      assert.equal(legacyDetail.json.ok, true);
+      assert.equal(legacyDetail.json.generation, gen, "明细与 summary 同一 generation");
+      assert.equal(legacyDetail.json.model, "model-other");
+      assert.equal(legacyDetail.json.from, DAY);
+      assert.equal(legacyDetail.json.to, DAY);
+      assert.equal(legacyDetail.json.projects.length, 1, "legacy 用量单独成一行");
+      assert.deepEqual(legacyDetail.json.projects[0], {
+        key: core.LEGACY_PROJECT_KEY,
+        label: core.LEGACY_PROJECT_LABEL,
+        cwd: null,
+        total: 3,
+        input: 3,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        sessionCount: null,
+        legacy: true,
+      }, "legacy 行：显式标签、无 cwd、无会话数、不是真实项目");
+      assert.equal(legacyDetail.json.projects[0].key.charCodeAt(0), 0, "legacy 保留键以 NUL 开头");
+      assert.equal(sumProjects(legacyDetail.json.projects), summaryModelTotal(migrated, DAY, "model-other"),
+        "Σ projects === summary 该模型窗口总量（legacy 残差对账）");
+      assert.equal(summaryModelTotal(migrated, DAY, "model-other"), 3);
+
+      // 账本能解释的模型不出现 legacy 行；缺 cwd 的账本行走「工作目录不可用」
+      const modelADetail = await call(migrateCtx.routes, "/api/usage-stats/detail", {
+        generation: gen, model: "model-a", from: DAY, to: DAY,
+      });
+      assert.equal(modelADetail.json.projects.length, 1);
+      assert.equal(modelADetail.json.projects[0].cwd, "C:\\live-proj", "可读行的 cwd 保留");
+      assert.equal(modelADetail.json.projects[0].total, 7);
+      assert.equal(modelADetail.json.projects[0].legacy, undefined, "账本行没有 legacy 标记");
+      assert.equal(sumProjects(modelADetail.json.projects), summaryModelTotal(migrated, DAY, "model-a"));
+
+      // 缺源旧行（cwd 不可用）在本模型上完全被账本解释：进不可用组，没有 legacy 残差
+      const legacyModelDetail = await call(migrateCtx.routes, "/api/usage-stats/detail", {
+        generation: gen, model: "model-legacy", from: DAY, to: DAY,
+      });
+      assert.deepEqual(legacyModelDetail.json.projects.map((row) => row.key), [core.UNAVAILABLE_PROJECT_KEY]);
+      assert.equal(legacyModelDetail.json.projects[0].total, 10);
+      assert.equal(sumProjects(legacyModelDetail.json.projects), summaryModelTotal(migrated, DAY, "model-legacy"));
+
+      // legacy 项目没有会话身份：无论怎么翻页都是空页
+      const legacySessions = await call(migrateCtx.routes, "/api/usage-stats/detail/sessions", {
+        generation: gen, model: "model-other", from: DAY, to: DAY, project: core.LEGACY_PROJECT_KEY,
+      });
+      assert.equal(legacySessions.status, 200);
+      assert.deepEqual(legacySessions.json.sessions, [], "legacy 项目没有会话行");
+      assert.equal(legacySessions.json.nextOffset, null);
+      assert.ok((migrated.warnings || []).some((w) => w.includes("归属与小时明细不可用")),
+        "summary 明说部分历史数据只有汇总");
+      console.log("  ok  testLegacyResidualAppearsAsUnattributedProject：legacy 残差显式成行且对账");
+    }
 
     const state4 = readJson(path.join(CACHE2, "usage-stats-state.json"));
     assert.equal(state4.schema, 4, "迁移后落盘的是 schema 4");
@@ -388,7 +536,10 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
     const timedOutMigration = await query(timeoutMigrateCtx.routes, "?refresh=1");
     assert.equal(timedOutMigration.partial, true, "迁移扫描超时 → partial");
     assert.ok((timedOutMigration.warnings || []).some((w) => w.includes("扫描超时")));
-    assert.equal(timedOutMigration.grandTotal, 17, "超时时按旧 v3 文件状态出数（7 + 10，不迁移）");
+    // 超时不得发布半份快照：启动时的 legacy-only 快照（旧缓存口径 20）继续服务
+    assert.equal(timedOutMigration.grandTotal, 20, "超时保留已发布快照（旧缓存 20，不是半迁移的 17）");
+    assert.equal(timedOutMigration.schemaVersion, 4, "已发布 summary 是 schema 4 口径");
+    assert.ok(timedOutMigration.generation, "超时也带 generation（仍是旧快照的）");
     const stillV3 = readJson(path.join(CACHE2, "usage-stats-state.json"));
     assert.equal(stillV3.schema, 3, "超时不得写半份 v4 覆盖 v3 状态");
     assert.deepEqual(Object.keys(stillV3.files).sort(), [fLive, gonePath].sort(), "v3 状态原样保留");
@@ -475,6 +626,297 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
     const stateAfterReadable = readJson(path.join(CACHE4, "usage-stats-state.json"));
     assert.deepEqual(Object.keys(stateAfterReadable.sessions), ["id:session-gone"], "回退行被替换，不是并存");
     assert.deepEqual(Object.keys(stateAfterReadable.sources), [fBroken]);
+  } finally {
+    process.env.DSH_HOME = HOME;
+    process.env.USAGE_STATS_CACHE_DIR = CACHE;
+  }
+
+  // ---- Task 3: 已发布快照 + 明细接口（独立语料：多项目/多日期/多模型/缺 cwd）----
+  // 账本口径：项目由 cwd 决定；缺 cwd 进「工作目录不可用」；同 basename 不同路径不合并。
+  const HOME5 = path.join(TMP, "home5");
+  const SESSIONS5 = path.join(HOME5, "sessions");
+  const CACHE5 = path.join(TMP, "cache5");
+  const P_ALPHA1 = projPath("alpha");
+  const P_ALPHA2 = projPath("other", "alpha");
+  const P_BETA = projPath("beta");
+  const P_GAMMA = projPath("gamma");
+  const P_TIES = projPath("ties");
+  const P1_KEY = core.normalizeProjectKey(P_ALPHA1);
+  const P2_KEY = core.normalizeProjectKey(P_ALPHA2);
+  const BETA_KEY = core.normalizeProjectKey(P_BETA);
+  const TIES_KEY = core.normalizeProjectKey(P_TIES);
+
+  const usageAt = (seq, time, model, i, o, cr, cw) => ({
+    type: "assistant/message",
+    seq,
+    time,
+    data: {
+      turn: 1,
+      step: seq,
+      message: { role: "assistant", source: { provider: "p", model } },
+      usage: { inputTokens: i, outputTokens: o, cacheReadTokens: cr, cacheWriteTokens: cw },
+    },
+  });
+  const writeFixture = (dirName, id, cwd, events) => {
+    const dir = path.join(SESSIONS5, dirName, "s");
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, "session.v4.jsonl.zstd");
+    const createdAt = events.length > 0 ? Math.min(...events.map((e) => e.time)) : D1;
+    const header = { type: "session", version: 4, id, createdAt };
+    if (typeof cwd === "string") header.cwd = cwd;
+    writeZstd(file, sessionLines(header, events));
+    return file;
+  };
+
+  writeFixture("session-d1", "session-d1", P_ALPHA1, [
+    usageAt(2, D1, "model-a", 10, 20, 15, 5),
+    usageAt(4, D2, "model-a", 50, 0, 0, 0),
+  ]);
+  writeFixture("session-d2", "session-d2", P_ALPHA1, [usageAt(2, D1, "model-a", 40, 0, 0, 0)]);
+  writeFixture("session-d3", "session-d3", P_ALPHA1, [usageAt(2, D1, "model-a", 10, 0, 0, 0)]);
+  writeFixture("session-d4", "session-d4", P_ALPHA2, [usageAt(2, D1, "model-a", 30, 5, 0, 0)]);
+  writeFixture("session-d5", "session-d5", P_BETA, [
+    usageAt(2, D1, "model-a", 20, 10, 5, 5),
+    usageAt(4, D1, "model-b", 100, 0, 0, 0),
+    usageAt(6, D3, "model-a", 7, 0, 0, 0),
+  ]);
+  writeFixture("session-d6", "session-d6", null, [usageAt(2, D1, "model-a", 9, 1, 0, 0)]);
+  const d7File = writeFixture("session-d7", "session-d7", P_GAMMA, [usageAt(2, D1, "model-a", 35, 0, 0, 0)]);
+  // 先写 tie-b 再写 tie-a：账本顺序与期望顺序相反，靠排序保证确定性
+  writeFixture("session-d8", "session-tie-b", P_TIES, [usageAt(2, D1, "model-a", 5, 0, 0, 0)]);
+  writeFixture("session-d9", "session-tie-a", P_TIES, [usageAt(2, D1, "model-a", 5, 0, 0, 0)]);
+
+  process.env.DSH_HOME = HOME5;
+  process.env.USAGE_STATS_CACHE_DIR = CACHE5;
+  try {
+    const fixtureCtx = makeCtx();
+    const fixtureMod = await import(ENTRY + "?detail=1");
+    fixtureMod.apply(fixtureCtx.ctx);
+    const detailFirst = await query(fixtureCtx.routes, "?refresh=1");
+    assert.equal(detailFirst.ok, true);
+    assert.equal(detailFirst.grandTotal, 387);
+    assert.equal(detailFirst.sessionCount, 9);
+    assert.equal(detailFirst.messageCount, 12);
+    assert.equal(summaryModelTotal(detailFirst, DAY1, "model-a"), 230);
+    assert.equal(summaryModelTotal(detailFirst, DAY1, "model-b"), 100);
+    assert.equal(summaryModelTotal(detailFirst, DAY2, "model-a"), 50);
+    assert.equal(summaryModelTotal(detailFirst, DAY3, "model-a"), 7);
+    const gen = detailFirst.generation;
+    assert.ok(gen, "summary 带 generation");
+
+    // ---- 模型 → 项目：精确模型 + 闭区间 + 按 cwd 归组 + 确定性排序 ----
+    const detailA = await call(fixtureCtx.routes, "/api/usage-stats/detail", {
+      generation: gen, model: "model-a", from: DAY1, to: DAY1,
+    });
+    assert.equal(detailA.status, 200);
+    assert.equal(detailA.json.ok, true);
+    assert.equal(detailA.json.generation, gen);
+    assert.equal(detailA.json.model, "model-a");
+    assert.equal(detailA.json.from, DAY1);
+    assert.equal(detailA.json.to, DAY1);
+    const rows = detailA.json.projects;
+    assert.deepEqual(rows.map((row) => row.label), ["alpha", "beta", "alpha", "gamma", "ties", "工作目录不可用"],
+      "总量降序；同量按 label 升序；同 basename 不同路径各成一行");
+    assert.deepEqual(rows.map((row) => row.total), [100, 40, 35, 35, 10, 10]);
+    for (const row of rows) {
+      assert.equal(row.input + row.output + row.cacheRead + row.cacheWrite, row.total, `${row.label} 四桶相加 = total`);
+      assert.equal(row.cwd === null, row.label === "工作目录不可用", "缺 cwd 的行 cwd 为 null");
+    }
+    assert.deepEqual(rows[0], {
+      key: P1_KEY, label: "alpha", cwd: P_ALPHA1,
+      total: 100, input: 60, output: 20, cacheRead: 15, cacheWrite: 5, sessionCount: 3,
+    }, "P_ALPHA1 汇总（d1 50 + d2 40 + d3 10）");
+    assert.equal(rows[1].key, BETA_KEY, "beta 40（只算窗口内的 model-a）");
+    assert.equal(rows[1].total, 40, "窗口外的 7 不算进来");
+    assert.equal(rows[2].key, P2_KEY, "同 basename 的另一个路径是独立项目");
+    assert.equal(rows[2].cwd, P_ALPHA2);
+    assert.notEqual(rows[2].key, rows[0].key);
+    assert.equal(rows[2].total, 35);
+    assert.equal(rows[4].key, TIES_KEY);
+    assert.equal(rows[4].sessionCount, 2);
+    assert.equal(rows[5].key, core.UNAVAILABLE_PROJECT_KEY);
+    assert.equal(rows[5].sessionCount, 1);
+    assert.equal(rows[5].legacy, undefined, "账本行没有 legacy 标记");
+    assert.equal(sumProjects(rows), summaryModelTotal(detailFirst, DAY1, "model-a"),
+      "Σ 项目 total === summary 该模型/窗口总量");
+
+    // 别的模型：结果不相交，且同样对账
+    const detailB = await call(fixtureCtx.routes, "/api/usage-stats/detail", {
+      generation: gen, model: "model-b", from: DAY1, to: DAY1,
+    });
+    assert.deepEqual(detailB.json.projects.map((row) => row.label), ["beta"]);
+    assert.equal(sumProjects(detailB.json.projects), summaryModelTotal(detailFirst, DAY1, "model-b"));
+    assert.deepEqual(detailB.json.projects.map((row) => row.key), [BETA_KEY], "不与 model-a 的项目行混在一起");
+
+    // 闭区间：单日窗口只算那一天（d1 在 DAY2 的 50 单独成窗）
+    const detailDay2 = await call(fixtureCtx.routes, "/api/usage-stats/detail", {
+      generation: gen, model: "model-a", from: DAY2, to: DAY2,
+    });
+    assert.deepEqual(detailDay2.json.projects.map((row) => row.total), [50]);
+    assert.equal(detailDay2.json.projects[0].key, P1_KEY);
+
+    // 项目搜索：label 与完整路径都参与，legacy 不影响过滤
+    const searchBy = async (query) => (await call(fixtureCtx.routes, "/api/usage-stats/detail", {
+      generation: gen, model: "model-a", from: DAY1, to: DAY1, q: query,
+    })).json.projects;
+    assert.deepEqual((await searchBy("gamma")).map((row) => row.label), ["gamma"]);
+    assert.deepEqual((await searchBy("other")).map((row) => row.total), [35], "命中完整 cwd 片段");
+    assert.deepEqual((await searchBy("工作")).map((row) => row.label), ["工作目录不可用"]);
+    assert.equal((await searchBy("usage-proj")).length, 5, "命中真实项目路径，缺 cwd 组不参与");
+    assert.deepEqual(await searchBy("zzz"), []);
+    console.log("  ok  testDetailGroupsExactModelByDateAndCwd：项目行按 cwd/精确模型/闭区间归组");
+
+    // ---- 项目 → 会话分页：四桶、稳定排序、offset、项目过滤、不可用组 ----
+    const sessionsFor = async (params) => {
+      const res = await call(fixtureCtx.routes, "/api/usage-stats/detail/sessions", {
+        generation: gen, model: "model-a", from: DAY1, to: DAY1, ...params,
+      });
+      assert.equal(res.status, 200);
+      assert.equal(res.json.ok, true);
+      assert.equal(res.json.generation, gen);
+      return res.json;
+    };
+    const alphaPage = await sessionsFor({ project: P1_KEY });
+    assert.deepEqual(alphaPage.sessions.map((row) => row.id), ["session-d1", "session-d2", "session-d3"],
+      "会话按 total 降序");
+    assert.deepEqual(alphaPage.sessions.map((row) => row.total), [50, 40, 10]);
+    assert.deepEqual(alphaPage.sessions[0], {
+      id: "session-d1",
+      label: null,
+      last: D2,
+      total: 50,
+      input: 10,
+      output: 20,
+      cacheRead: 15,
+      cacheWrite: 5,
+      projectKey: P1_KEY,
+    }, "会话行：稳定 id + 四桶 + last；label 现在是 null（绝不编造标题）");
+    for (const row of alphaPage.sessions) {
+      assert.equal(row.input + row.output + row.cacheRead + row.cacheWrite, row.total);
+      assert.equal(row.projectKey, P1_KEY);
+    }
+    assert.equal(alphaPage.nextOffset, null);
+    assert.equal(alphaPage.sessions.reduce((sum, row) => sum + row.total, 0), 100, "会话合计 = 项目行 total");
+    assert.deepEqual(await sessionsFor({ project: P1_KEY }), alphaPage, "同一请求两次结果一致（稳定排序）");
+
+    // 同分会话按 id 升序（与账本顺序无关）
+    const tiePage = await sessionsFor({ project: TIES_KEY });
+    assert.deepEqual(tiePage.sessions.map((row) => row.id), ["session-tie-a", "session-tie-b"]);
+
+    // offset 截断与非负整数口径
+    assert.deepEqual((await sessionsFor({ project: P1_KEY, offset: "1" })).sessions.map((row) => row.id),
+      ["session-d2", "session-d3"]);
+    assert.deepEqual((await sessionsFor({ project: P1_KEY, offset: -1 })).sessions.map((row) => row.id),
+      ["session-d1", "session-d2", "session-d3"], "负数按 0");
+    assert.deepEqual((await sessionsFor({ project: P1_KEY, offset: 3 })), { ok: true, generation: gen, sessions: [], nextOffset: null });
+    assert.deepEqual((await sessionsFor({ project: P1_KEY, offset: 99 })).sessions, []);
+    assert.deepEqual((await sessionsFor({ project: P1_KEY, offset: "abc" })).sessions.length, 3, "非法 offset 按 0");
+
+    // 项目过滤：缺 cwd 组、别的模型、legacy 键
+    const unavailablePage = await sessionsFor({ project: core.UNAVAILABLE_PROJECT_KEY });
+    assert.equal(unavailablePage.sessions.length, 1);
+    assert.equal(unavailablePage.sessions[0].id, "session-d6");
+    assert.equal(unavailablePage.sessions[0].total, 10);
+    assert.equal(unavailablePage.sessions[0].projectKey, core.UNAVAILABLE_PROJECT_KEY);
+    assert.deepEqual((await sessionsFor({ project: P1_KEY, model: "model-b" })).sessions, [], "别的模型没有会话");
+    const legacyPage = await sessionsFor({ project: core.LEGACY_PROJECT_KEY });
+    assert.deepEqual(legacyPage.sessions, [], "legacy 项目永远没有会话行");
+    assert.equal(legacyPage.nextOffset, null);
+
+    // 搜索：label / id / 完整 cwd
+    assert.deepEqual((await sessionsFor({ project: P1_KEY, q: "d2" })).sessions.map((row) => row.id), ["session-d2"]);
+    assert.equal((await sessionsFor({ project: P1_KEY, q: "usage-proj" })).sessions.length, 3);
+    assert.deepEqual((await sessionsFor({ project: P1_KEY, q: "zzz" })).sessions, []);
+    assert.deepEqual((await sessionsFor({ project: core.UNAVAILABLE_PROJECT_KEY, q: "usage-proj" })).sessions, [],
+      "缺 cwd 的会话不会被路径搜索命中");
+    console.log("  ok  testSessionPageIncludesBucketsAndStableSort：会话分页四桶/排序/offset/项目过滤");
+
+    // ---- 刷新：先服务旧 generation，原子发布后 summary+detail 一起换代 ----
+    const oldGen = gen;
+    // 刷新前：旧 generation 的明细可读（同一份已发布快照）
+    const oldDetail = await call(fixtureCtx.routes, "/api/usage-stats/detail", {
+      generation: oldGen, model: "model-a", from: DAY1, to: DAY1,
+    });
+    assert.equal(oldDetail.status, 200);
+    assert.equal(oldDetail.json.projects.find((row) => row.key === core.normalizeProjectKey(P_GAMMA)).total, 35);
+
+    appendZstd(d7File, linesOf([usageAt(2, D1, "model-a", 10, 0, 0, 0)]));
+    const duringRefresh = await call(fixtureCtx.routes, "/api/usage-stats", { refresh: "1" });
+    assert.equal(duringRefresh.status, 200);
+    assert.equal(duringRefresh.json.generation, oldGen, "刷新期间仍是旧 generation");
+    assert.equal(duringRefresh.json.refreshing, true, "明确告诉前端后台在刷新");
+    assert.equal(duringRefresh.json.grandTotal, 387, "旧快照总量不变");
+
+    const refreshed = await waitForGeneration(fixtureCtx.routes, oldGen, "testRefreshServesOldThenAtomicallyPublishesNewSnapshot");
+    assert.notEqual(refreshed.generation, oldGen, "刷新完成后 generation 改变");
+    assert.equal(refreshed.grandTotal, 397, "新快照包含追加的 10");
+    assert.equal(refreshed.refreshing, false);
+    assert.equal(summaryModelTotal(refreshed, DAY1, "model-a"), 240);
+
+    const newDetail = await call(fixtureCtx.routes, "/api/usage-stats/detail", {
+      generation: refreshed.generation, model: "model-a", from: DAY1, to: DAY1,
+    });
+    assert.equal(newDetail.status, 200);
+    assert.equal(newDetail.json.generation, refreshed.generation);
+    assert.equal(sumProjects(newDetail.json.projects), 240, "新 generation 的明细与 headline 对账");
+    assert.equal(newDetail.json.projects.find((row) => row.key === core.normalizeProjectKey(P_GAMMA)).total, 45);
+    const staleDetail = await call(fixtureCtx.routes, "/api/usage-stats/detail", {
+      generation: oldGen, model: "model-a", from: DAY1, to: DAY1,
+    });
+    assert.equal(staleDetail.status, 409, "旧 generation 的明细返回 409");
+    assert.deepEqual(staleDetail.json, { ok: false, stale: true });
+    console.log("  ok  testRefreshServesOldThenAtomicallyPublishesNewSnapshot：旧快照先服务、发布后整体换代");
+
+    // ---- 409 / 鉴权栅栏：认证先于任何项目路径出现 ----
+    const currentGen = refreshed.generation;
+    for (const detailPath of ["/api/usage-stats/detail", "/api/usage-stats/detail/sessions"]) {
+      const stale = await call(fixtureCtx.routes, detailPath, {
+        generation: "not-the-published-generation", model: "model-a", from: DAY1, to: DAY1, project: P1_KEY,
+      });
+      assert.equal(stale.status, 409, `${detailPath} 对过期 generation 返回 409`);
+      assert.deepEqual(stale.json, { ok: false, stale: true });
+      const live = await call(fixtureCtx.routes, detailPath, {
+        generation: currentGen, model: "model-a", from: DAY1, to: DAY1, project: P1_KEY,
+      });
+      assert.equal(live.status, 200, `${detailPath} 对当前 generation 返回 200`);
+    }
+
+    const unauthorizedCtx = makeCtx(401);
+    const unauthorizedMod = await import(ENTRY + "?detail-unauth=1");
+    unauthorizedMod.apply(unauthorizedCtx.ctx);
+    for (const detailPath of ["/api/usage-stats/detail", "/api/usage-stats/detail/sessions"]) {
+      const denied = await call(unauthorizedCtx.routes, detailPath, {
+        generation: currentGen, model: "model-a", from: DAY1, to: DAY1, project: P1_KEY,
+      });
+      assert.equal(denied.status, 401, `${detailPath} 未认证请求被拒绝`);
+      assert.equal(denied.body, "unauthorized", "认证失败只回纯文本，不泄露数据");
+      for (const secret of [P_ALPHA1, P_ALPHA2, "usage-proj", "alpha", "session-d1", core.LEGACY_PROJECT_LABEL]) {
+        assert.ok(!denied.body.includes(secret), `认证失败响应里不能出现 ${secret}`);
+      }
+    }
+    console.log("  ok  testStaleGenerationReturnsConflict：409 stale + 鉴权栅栏先于数据");
+
+    // ---- 重启：读持久快照即可服务同一 generation，刷新才发布新代 ----
+    const restartDetailCtx = makeCtx();
+    const restartDetailMod = await import(ENTRY + "?detail-restart=1");
+    restartDetailMod.apply(restartDetailCtx.ctx);
+    const afterRestart = await call(restartDetailCtx.routes, "/api/usage-stats", null);
+    assert.equal(afterRestart.status, 200);
+    assert.equal(afterRestart.json.generation, currentGen, "重启后读持久快照，generation 不变");
+    assert.equal(afterRestart.json.refreshing, false, "重启首屏不触发扫描");
+    assert.equal(afterRestart.json.grandTotal, 397);
+    const restartedDetail = await call(restartDetailCtx.routes, "/api/usage-stats/detail", {
+      generation: currentGen, model: "model-a", from: DAY1, to: DAY1,
+    });
+    assert.equal(restartedDetail.status, 200);
+    assert.equal(sumProjects(restartedDetail.json.projects), 240, "重启后明细同样可用（不重扫）");
+    const published = await query(restartDetailCtx.routes, "?refresh=1");
+    assert.notEqual(published.generation, currentGen, "刷新后发布新 generation");
+    assert.equal(published.grandTotal, 397, "刷新不改变总量");
+    const staleAfterRestart = await call(restartDetailCtx.routes, "/api/usage-stats/detail", {
+      generation: currentGen, model: "model-a", from: DAY1, to: DAY1,
+    });
+    assert.equal(staleAfterRestart.status, 409, "重启+刷新后旧 generation 过期");
   } finally {
     process.env.DSH_HOME = HOME;
     process.env.USAGE_STATS_CACHE_DIR = CACHE;

@@ -85,18 +85,24 @@ const SESSION_TEXT = [
   usageLine(2, T0, MODEL, [7, 3, 2, 1]),
 ].join("\n") + "\n";
 
-test("导出齐全：Task 1 的纯函数接口 + Task 2 的账本/迁移接口", () => {
+test("导出齐全：Task 1 的纯函数接口 + Task 2 的账本/迁移接口 + Task 3 的明细接口", () => {
   for (const name of [
     "normalizeProjectKey", "usageForWindow", "selectCanonicalSource", "projectRows",
     // Task 2：稳定会话键、v3→v4 迁移、只清源索引的纯函数
     "sessionKeyFor", "sourceFallbackKey", "createSessionRecord", "emptyLegacy",
     "migrateV3State", "pruneMissingSources",
+    // Task 3：明细分页、legacy 兜底、项目行排序
+    "sessionPage", "legacyFromCache", "legacyUsageForWindow", "sortProjectRows",
   ]) {
     assert.equal(typeof core[name], "function", `lib/usage-core.mjs 缺少导出 ${name}`);
   }
   assert.equal(core.UNAVAILABLE_PROJECT_KEY, "\u0000unavailable");
   assert.equal(core.UNAVAILABLE_PROJECT_LABEL, "工作目录不可用");
+  assert.equal(core.LEGACY_PROJECT_KEY, "\u0000legacy");
+  assert.equal(core.LEGACY_PROJECT_LABEL, "归属不可用（仅历史汇总）");
+  assert.equal(core.SESSION_PAGE_SIZE, 50, "会话分页固定 50 条/页");
   assert.equal(core.STATE_SCHEMA, 4, "STATE_SCHEMA 必须是 4");
+  assert.equal(core.CACHE_SCHEMA_V3, 3, "v3 缓存常量保持不变（迁移输入）");
   for (const name of ["newSessionState", "parseSessionLine", "parseSessionBuffer", "parseSessionText"]) {
     assert.equal(typeof scan[name], "function", `lib/scan-core.mjs 缺少导出 ${name}`);
   }
@@ -806,6 +812,256 @@ test("testPruneMissingSourcesKeepsRetainedContribution：只清源索引，账�
   assert.equal(bare.label, null);
   assert.equal(bare.m, 0);
   assert.deepEqual(bare.t, {});
+});
+
+test("testSessionPageFiltersSortsAndPages：会话分页（桶/排序/项目/搜索/offset）", () => {
+  const alphaCwd = cwdUnder(ROOT_WORK, "alpha");
+  const betaCwd = cwdUnder(ROOT_WORK, "beta");
+  const alphaKey = core.normalizeProjectKey(alphaCwd);
+  const betaKey = core.normalizeProjectKey(betaCwd);
+  assert.ok(alphaKey && betaKey, "测试前提：项目键可归一化");
+
+  const session = (id, cwd, label, u, last = 0) => ({
+    id, cwd, label, last, created: 0, ver: 4, m: 1, t: {}, u, h: {},
+  });
+  const sessions = [
+    session("s-b", alphaCwd, null, usageOn("2026-11-02", MODEL, [5, 0, 0, 0]), 5),
+    session("s-a", alphaCwd, null, usageOn("2026-11-02", MODEL, [5, 0, 0, 0]), 4),
+    session("s-big", alphaCwd, "Zeta", usageOn("2026-11-02", MODEL, [10, 2, 3, 1]), 9),
+    session("s-zero", alphaCwd, null, usageOn("2026-11-02", MODEL, [0, 0, 0, 0])),
+    session("s-other-model", alphaCwd, null, usageOn("2026-11-02", "model-b", [99, 0, 0, 0])),
+    session("s-out", alphaCwd, null, usageOn("2026-12-02", MODEL, [77, 0, 0, 0])),
+    session("s-beta", betaCwd, null, usageOn("2026-11-02", MODEL, [7, 0, 0, 0])),
+    session(null, null, null, usageOn("2026-11-02", MODEL, [3, 0, 0, 0]), 3),
+  ];
+
+  const page = core.sessionPage(sessions, { model: MODEL, from: FROM, to: TO, projectKey: alphaKey });
+  assert.deepEqual(page.sessions.map((row) => row.id), ["s-big", "s-a", "s-b"], "总量降序，同分按 id 升序");
+  assert.equal(page.nextOffset, null, "一页装得下就没有下一页");
+  assert.deepEqual(page.sessions[0], {
+    id: "s-big",
+    label: "Zeta",
+    last: 9,
+    total: 16,
+    input: 10,
+    output: 2,
+    cacheRead: 3,
+    cacheWrite: 1,
+    projectKey: alphaKey,
+  }, "四桶 + total 与 label/last 原样给出");
+  for (const row of page.sessions) {
+    assert.equal(row.input + row.output + row.cacheRead + row.cacheWrite, row.total, `${row.id} 四桶相加 = total`);
+    assert.equal(row.projectKey, alphaKey);
+  }
+  assert.equal(page.sessions.reduce((sum, row) => sum + row.total, 0), 26, "s-b(5) + s-a(5) + s-big(16)");
+  assert.equal(page.sessions.find((row) => row.id === "s-a").label, null, "没有可靠标题就是 null（不编造）");
+
+  // 重复调用必须完全一致（确定性排序）
+  assert.deepEqual(
+    core.sessionPage(sessions, { model: MODEL, from: FROM, to: TO, projectKey: alphaKey }),
+    page,
+  );
+
+  // offset / limit 分页
+  const firstHalf = core.sessionPage(sessions, { model: MODEL, from: FROM, to: TO, projectKey: alphaKey, limit: 2 });
+  assert.deepEqual(firstHalf.sessions.map((row) => row.id), ["s-big", "s-a"]);
+  assert.equal(firstHalf.nextOffset, 2);
+  const secondHalf = core.sessionPage(sessions, {
+    model: MODEL, from: FROM, to: TO, projectKey: alphaKey, limit: 2, offset: firstHalf.nextOffset,
+  });
+  assert.deepEqual(secondHalf.sessions.map((row) => row.id), ["s-b"]);
+  assert.equal(secondHalf.nextOffset, null);
+  for (const [offset, length] of [[-3, 3], [0, 3], ["1", 2], ["abc", 3], [2, 1], [3, 0], [4, 0], [99, 0], [null, 3], [undefined, 3]]) {
+    const result = core.sessionPage(sessions, { model: MODEL, from: FROM, to: TO, projectKey: alphaKey, offset });
+    assert.equal(result.sessions.length, length, `offset=${JSON.stringify(offset)} 应返回 ${length} 行`);
+    assert.equal(result.nextOffset, null, `offset=${JSON.stringify(offset)} 没有下一页`);
+  }
+  for (const limit of [0, -1, NaN, "x", Infinity]) {
+    assert.equal(
+      core.sessionPage(sessions, { model: MODEL, from: FROM, to: TO, projectKey: alphaKey, limit }).sessions.length,
+      3,
+      `非法 limit=${String(limit)} 退回默认页大小`,
+    );
+  }
+
+  // 项目过滤：beta 只有自己；缺 cwd 的进不可用组；legacy 键没有会话身份
+  assert.deepEqual(
+    core.sessionPage(sessions, { model: MODEL, from: FROM, to: TO, projectKey: betaKey }).sessions.map((row) => row.id),
+    ["s-beta"],
+  );
+  const unavailable = core.sessionPage(sessions, {
+    model: MODEL, from: FROM, to: TO, projectKey: core.UNAVAILABLE_PROJECT_KEY,
+  });
+  assert.equal(unavailable.sessions.length, 1);
+  assert.equal(unavailable.sessions[0].id, null);
+  assert.equal(unavailable.sessions[0].total, 3);
+  assert.equal(unavailable.sessions[0].projectKey, core.UNAVAILABLE_PROJECT_KEY);
+  assert.deepEqual(
+    core.sessionPage(sessions, { model: MODEL, from: FROM, to: TO, projectKey: core.LEGACY_PROJECT_KEY }),
+    { sessions: [], nextOffset: null },
+    "legacy 保留键永远没有会话行",
+  );
+  for (const badProject of [undefined, null, 42, {}]) {
+    assert.deepEqual(
+      core.sessionPage(sessions, { model: MODEL, from: FROM, to: TO, projectKey: badProject }),
+      { sessions: [], nextOffset: null },
+      "项目键必须是字符串",
+    );
+  }
+
+  // 搜索：label / id / 完整 cwd，大小写不敏感
+  const idsFor = (query, projectKey = alphaKey) => core.sessionPage(sessions, {
+    model: MODEL, from: FROM, to: TO, projectKey, query,
+  }).sessions.map((row) => row.id);
+  assert.deepEqual(idsFor("zeta"), ["s-big"], "命中 label");
+  assert.deepEqual(idsFor("ZETA"), ["s-big"], "大小写不敏感");
+  assert.deepEqual(idsFor("s-a"), ["s-a"], "命中稳定 id");
+  assert.deepEqual(idsFor("alpha"), ["s-big", "s-a", "s-b"], "命中完整 cwd");
+  assert.deepEqual(idsFor("beta"), [], "不会跨项目匹配路径");
+  assert.deepEqual(idsFor("   "), ["s-big", "s-a", "s-b"], "纯空白等同不过滤");
+  assert.deepEqual(idsFor("zzz"), []);
+
+  // 模型精确匹配 + 闭区间 + 窗口外排除
+  assert.deepEqual(
+    core.sessionPage(sessions, { model: "model-b", from: FROM, to: TO, projectKey: alphaKey }).sessions.map((row) => row.id),
+    ["s-other-model"],
+  );
+  assert.deepEqual(
+    core.sessionPage(sessions, { model: MODEL, from: "2026-11-02", to: "2026-11-02", projectKey: alphaKey })
+      .sessions.map((row) => row.id),
+    ["s-big", "s-a", "s-b"],
+  );
+  assert.deepEqual(
+    core.sessionPage(sessions, { model: MODEL, from: "2026-12-01", to: "2026-12-31", projectKey: alphaKey })
+      .sessions.map((row) => row.id),
+    ["s-out"],
+  );
+
+  // 畸形入参不抛异常
+  assert.deepEqual(core.sessionPage(null, { projectKey: alphaKey }), { sessions: [], nextOffset: null });
+  assert.deepEqual(core.sessionPage([null, 42, { u: {} }], { model: MODEL, from: FROM, to: TO, projectKey: alphaKey }),
+    { sessions: [], nextOffset: null });
+  assert.deepEqual(core.sessionPage(sessions, null), { sessions: [], nextOffset: null }, "缺 options 没有项目键");
+
+  // 页大小 50：55 条 → 50 + 5，再往后空页
+  const many = [];
+  for (let i = 0; i < 55; i++) {
+    many.push(session(`s-${String(i).padStart(2, "0")}`, alphaCwd, null, usageOn("2026-11-02", MODEL, [1, 0, 0, 0])));
+  }
+  const manyFirst = core.sessionPage(many, { model: MODEL, from: FROM, to: TO, projectKey: alphaKey });
+  assert.equal(manyFirst.sessions.length, 50, "默认页大小 50");
+  assert.equal(manyFirst.nextOffset, 50);
+  const manySecond = core.sessionPage(many, {
+    model: MODEL, from: FROM, to: TO, projectKey: alphaKey, offset: manyFirst.nextOffset,
+  });
+  assert.equal(manySecond.sessions.length, 5);
+  assert.equal(manySecond.nextOffset, null);
+  assert.deepEqual(
+    core.sessionPage(many, { model: MODEL, from: FROM, to: TO, projectKey: alphaKey, offset: 55 }),
+    { sessions: [], nextOffset: null },
+  );
+  assert.equal(new Set(manyFirst.sessions.map((row) => row.id)).size, 50, "分页不重复");
+});
+
+test("testLegacyFromCacheRollsUpV3Cache：v3 缓存 → legacy 汇总（只累计正数）", () => {
+  const cache = {
+    ok: true,
+    schemaVersion: 3,
+    sessionCount: 4,
+    messageCount: 9,
+    days: [
+      {
+        date: MIG_DAY,
+        turns: 6,
+        byModel: [
+          { model: MODEL, input: 6, output: 2, cacheRead: 1, cacheWrite: 0, total: 9 },
+          { model: "model-legacy", input: 5, output: 5, cacheRead: 0, cacheWrite: 0, total: 10 },
+        ],
+      },
+      {
+        date: MIG_DAY2,
+        turns: 0,
+        byModel: [{ model: MODEL, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }],
+      },
+    ],
+  };
+  const legacy = core.legacyFromCache(cache);
+  assert.deepEqual(legacy.u[MIG_DAY][MODEL], [6, 2, 1, 0], "逐日逐模型按四桶顺序回填");
+  assert.deepEqual(legacy.u[MIG_DAY]["model-legacy"], [5, 5, 0, 0]);
+  assert.equal(legacy.u[MIG_DAY2], undefined, "零用量行不编造");
+  assert.equal(legacy.t[MIG_DAY], 6, "turns 回填");
+  assert.equal(legacy.t[MIG_DAY2], undefined);
+  assert.equal(legacy.messageCount, 9);
+  assert.equal(legacy.sessionCount, 4);
+  assert.deepEqual(core.legacyUsageForWindow(legacy, MODEL, MIG_DAY, MIG_DAY),
+    { input: 6, output: 2, cacheRead: 1, cacheWrite: 0, total: 9 }, "回填结果能直接用窗口求和");
+
+  // 同一天同模型多行累加；负数/非法数字归零；计数字符串可接受
+  const merged = core.legacyFromCache({
+    ok: true,
+    schemaVersion: 3,
+    messageCount: -3,
+    sessionCount: "2",
+    days: [{
+      date: MIG_DAY,
+      turns: "-2",
+      byModel: [
+        { model: MODEL, input: 2, output: 0, cacheRead: 0, cacheWrite: 0 },
+        { model: MODEL, input: 3, output: 0, cacheRead: 0, cacheWrite: 0 },
+        { model: "bad", input: -5, output: 0, cacheRead: 0, cacheWrite: 0 },
+      ],
+    }],
+  });
+  assert.deepEqual(merged.u[MIG_DAY][MODEL], [5, 0, 0, 0]);
+  assert.equal(merged.u[MIG_DAY].bad, undefined, "负数不当历史量");
+  assert.equal(merged.t[MIG_DAY], undefined, "负数 turn 不落账");
+  assert.equal(merged.messageCount, 0);
+  assert.equal(merged.sessionCount, 2);
+
+  // 不是 v3 公开缓存 / 结构畸形 → 空 legacy，绝不抛异常
+  for (const bad of [
+    null, undefined, "x", 42, {},
+    { ok: false, schemaVersion: 3, days: cache.days },
+    { ok: true, schemaVersion: 2, days: cache.days },
+    { ok: true, schemaVersion: 4, days: cache.days },
+    { ok: true, schemaVersion: 3, days: "nope" },
+  ]) {
+    assert.deepEqual(core.legacyFromCache(bad), EMPTY_LEGACY, `非法缓存 ${JSON.stringify(bad)} 回空 legacy`);
+  }
+  assert.deepEqual(
+    core.legacyFromCache({
+      ok: true,
+      schemaVersion: 3,
+      days: [null, 42, { date: 42 }, { date: MIG_DAY, turns: "x", byModel: "nope" }],
+    }),
+    EMPTY_LEGACY,
+    "行内字段类型错误全部跳过",
+  );
+});
+
+test("testLegacyUsageForWindowMatchesLedgerWindow：legacy 窗口求和与账本同一规则", () => {
+  const legacy = {
+    u: {
+      "2026-10-31": { [MODEL]: [100, 0, 0, 0] },
+      "2026-11-01": { [MODEL]: [1, 2, 3, 4], "model-b": [10, 20, 30, 40], other: [100, 0, 0, 0] },
+      "2026-11-02": { [MODEL]: [5, 6, 7, 8] },
+    },
+    t: {},
+    messageCount: 0,
+    sessionCount: 0,
+  };
+  assert.deepEqual(
+    core.legacyUsageForWindow(legacy, MODEL, "2026-11-01", "2026-11-02"),
+    { input: 6, output: 8, cacheRead: 10, cacheWrite: 12, total: 36 },
+    "闭区间 + 精确模型 + 四个桶",
+  );
+  assert.equal(core.legacyUsageForWindow(legacy, MODEL, "2026-11-01", "2026-11-01").total, 10, "同一天两端都算");
+  assert.equal(core.legacyUsageForWindow(legacy, "model", "2026-11-01", "2026-11-02").total, 0, "模型必须精确匹配");
+  assert.equal(core.legacyUsageForWindow(legacy, "other", "2026-11-01", "2026-11-02").total, 100, "other 只是普通模型键");
+  assert.equal(core.legacyUsageForWindow(legacy, MODEL, "2026-11-02", "2026-11-01").total, 0, "反向区间没有交集");
+  for (const bad of [null, undefined, {}, "x", 42, { u: "nope" }, { u: { [MIG_DAY]: null } }]) {
+    assert.deepEqual(core.legacyUsageForWindow(bad, MODEL, "2026-11-01", "2026-11-30"), ZERO, "畸形 legacy 回零");
+  }
 });
 
 // ----------------------------------------------------------------- runner ---
