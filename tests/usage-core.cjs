@@ -85,10 +85,18 @@ const SESSION_TEXT = [
   usageLine(2, T0, MODEL, [7, 3, 2, 1]),
 ].join("\n") + "\n";
 
-test("导出齐全：Task 1 的纯函数接口", () => {
-  for (const name of ["normalizeProjectKey", "usageForWindow", "selectCanonicalSource", "projectRows"]) {
+test("导出齐全：Task 1 的纯函数接口 + Task 2 的账本/迁移接口", () => {
+  for (const name of [
+    "normalizeProjectKey", "usageForWindow", "selectCanonicalSource", "projectRows",
+    // Task 2：稳定会话键、v3→v4 迁移、只清源索引的纯函数
+    "sessionKeyFor", "sourceFallbackKey", "createSessionRecord", "emptyLegacy",
+    "migrateV3State", "pruneMissingSources",
+  ]) {
     assert.equal(typeof core[name], "function", `lib/usage-core.mjs 缺少导出 ${name}`);
   }
+  assert.equal(core.UNAVAILABLE_PROJECT_KEY, "\u0000unavailable");
+  assert.equal(core.UNAVAILABLE_PROJECT_LABEL, "工作目录不可用");
+  assert.equal(core.STATE_SCHEMA, 4, "STATE_SCHEMA 必须是 4");
   for (const name of ["newSessionState", "parseSessionLine", "parseSessionBuffer", "parseSessionText"]) {
     assert.equal(typeof scan[name], "function", `lib/scan-core.mjs 缺少导出 ${name}`);
   }
@@ -380,6 +388,284 @@ test("testSameIdSourcesChooseOneContribution：同 id 多份源只取一份贡�
   assert.equal(rows.length, 1);
   assert.equal(rows[0].total, 11, "同一 id 只贡献一次（不是 5 + 11）");
   assert.equal(rows[0].sessionCount, 1);
+});
+
+// ------------------------------------------------- v4 记账 / v3 迁移 ----
+const MIG_DAY = "2026-11-02";
+const MIG_DAY2 = "2026-11-03";
+const sessionPath = (project, name) => (IS_WIN
+  ? `C:\\sessions\\${project}\\${name}.jsonl.zstd`
+  : `/sessions/${project}/${name}.jsonl.zstd`);
+
+// 把「账本 sessions + legacy」重新加总，用来和迁移前的缓存对照
+function ledgerTotals(sessions, legacy) {
+  const usage = new Map(); // date -> Map(model -> [4])
+  const turns = new Map();
+  let messageCount = 0;
+  let sessionCount = 0;
+  const addUsage = (u) => {
+    for (const [date, models] of Object.entries(u || {})) {
+      let byModel = usage.get(date);
+      if (!byModel) {
+        byModel = new Map();
+        usage.set(date, byModel);
+      }
+      for (const [model, arr] of Object.entries(models || {})) {
+        const current = byModel.get(model) || [0, 0, 0, 0];
+        for (let i = 0; i < 4; i++) current[i] += Number(arr?.[i]) || 0;
+        byModel.set(model, current);
+      }
+    }
+  };
+  const addTurns = (t) => {
+    for (const [date, n] of Object.entries(t || {})) turns.set(date, (turns.get(date) || 0) + (Number(n) || 0));
+  };
+  for (const record of Object.values(sessions || {})) {
+    sessionCount += 1;
+    messageCount += Number(record?.m) || 0;
+    addUsage(record?.u);
+    addTurns(record?.t);
+  }
+  addUsage(legacy?.u);
+  addTurns(legacy?.t);
+  messageCount += Number(legacy?.messageCount) || 0;
+  sessionCount += Number(legacy?.sessionCount) || 0;
+  return { usage, turns, messageCount, sessionCount };
+}
+
+const EMPTY_LEGACY = { u: {}, t: {}, messageCount: 0, sessionCount: 0 };
+
+test("testStableSessionKeysAreNamespacedAndCollisionFree：稳定键命名空间 + 回退身份不撞键", () => {
+  assert.equal(core.sessionKeyFor("session-x", "/a/b"), "id:session-x", "有 id 时用 id 命名空间");
+  assert.equal(core.sessionKeyFor("", "/a/b"), "path:/a/b", "空 id 走回退身份");
+  assert.equal(core.sessionKeyFor(null, "/a//b//"), "path:/a/b", "回退键按 posix 规则归一（折叠/去尾分隔符）");
+  assert.equal(core.sessionKeyFor(42, "/a/b"), "path:/a/b", "非字符串 id 不采用");
+  assert.equal(core.sessionKeyFor(undefined, IS_WIN ? "C:\\a\\b\\" : "/a/b/"), IS_WIN ? "path:C:/a/b" : "path:/a/b",
+    "反斜杠统一成正斜杠，键与平台无关");
+  assert.equal(core.sourceFallbackKey(IS_WIN ? "C:\\a//b\\" : "/a//b//"), IS_WIN ? "path:C:/a/b" : "path:/a/b");
+  assert.notEqual(
+    core.sessionKeyFor("path:/a", "/a"),
+    core.sessionKeyFor(null, "/a"),
+    "id 里带 path: 前缀也不会和回退键撞（命名空间不同）",
+  );
+  assert.equal(core.sessionKeyFor(null, "/"), "path:/", "根路径保留 /");
+});
+
+test("testMigrateV3StateAndCacheReconcilesWithoutDoubleCounting：迁移保留贡献且不重复计数", () => {
+  const livePath = sessionPath("proj-a", "session.v4");
+  const copyPath = sessionPath("proj-b", "session.v4");
+  const gonePath = sessionPath("proj-gone", "session.v3");
+  const liveCwd = cwdUnder(ROOT_WORK, "live");
+  const copyCwd = cwdUnder(ROOT_OTHER, "copy");
+
+  const parsedLive = {
+    m: 1, t: { [MIG_DAY]: 1 }, u: { [MIG_DAY]: { [MODEL]: [4, 2, 1, 0] } },
+    h: { [MIG_DAY]: { 10: { [MODEL]: [4, 2, 1, 0] } } }, last: 1_000, created: 900, ver: 4,
+    id: "session-live", cwd: liveCwd,
+  };
+  // 同 id 的第二份文件（复制/移动残留）：用量更大、文件更小 → 不能拿它当贡献，也不能相加
+  const parsedCopy = {
+    m: 3, t: { [MIG_DAY]: 3 }, u: { [MIG_DAY]: { [MODEL]: [40, 0, 0, 0] } },
+    h: {}, last: 2_000, created: 100, ver: 4, id: "session-live", cwd: copyCwd,
+  };
+
+  const stateV3 = {
+    schema: 3,
+    files: {
+      [livePath]: { rev: "old-live", m: 1, t: { [MIG_DAY]: 1 }, u: { [MIG_DAY]: { [MODEL]: [4, 2, 1, 0] } }, h: {}, last: 1_000, created: 900, ver: 4 },
+      [copyPath]: { rev: "old-copy", m: 3, t: { [MIG_DAY]: 3 }, u: { [MIG_DAY]: { [MODEL]: [40, 0, 0, 0] } }, h: {}, last: 2_000, created: 100, ver: 4 },
+      // 源文件已不存在：只有旧状态里的数字，没有 id/cwd → 回退身份 + cwd:null
+      [gonePath]: {
+        rev: "gone-1", m: 2, t: { [MIG_DAY]: 2, [MIG_DAY2]: 1 },
+        u: { [MIG_DAY]: { "model-legacy": [5, 5, 0, 0] }, [MIG_DAY2]: { "model-legacy": [1, 0, 0, 0] } },
+        h: {}, last: 3_000, created: 800, ver: 3,
+      },
+    },
+  };
+  const liveSessions = [
+    { path: livePath, rev: "live-1", size: 500, mtimeMs: 1_000, id: "session-live", cwd: liveCwd, label: null, parsed: parsedLive },
+    { path: copyPath, rev: "copy-1", size: 100, mtimeMs: 2_000, id: "session-live", cwd: copyCwd, label: null, parsed: parsedCopy },
+  ];
+  // 旧缓存：既有两份日志能解释的量，也有只有聚合缓存还记得的量（model-other / 多出来的计数）
+  const cacheV3 = {
+    ok: true,
+    schemaVersion: 3,
+    sessionCount: 5,
+    messageCount: 9,
+    days: [
+      {
+        date: MIG_DAY,
+        total: 25,
+        turns: 6,
+        byModel: [
+          { model: MODEL, color: "#000", input: 6, output: 2, cacheRead: 1, cacheWrite: 0, total: 9 },
+          { model: "model-legacy", color: "#000", input: 5, output: 5, cacheRead: 0, cacheWrite: 0, total: 10 },
+          { model: "model-other", color: "#000", input: 6, output: 0, cacheRead: 0, cacheWrite: 0, total: 6 },
+        ],
+      },
+      {
+        date: MIG_DAY2,
+        total: 1,
+        turns: 2,
+        byModel: [{ model: "model-legacy", color: "#000", input: 1, output: 0, cacheRead: 0, cacheWrite: 0, total: 1 }],
+      },
+    ],
+  };
+
+  const migrated = core.migrateV3State({ stateV3, cacheV3, liveSessions });
+
+  // ---- 形状：schema 4 + 只含两个键（同 id 合并成一份 + 一个回退身份）----
+  assert.equal(migrated.schema, 4, "迁移产物是 schema 4");
+  const liveKey = "id:session-live";
+  const goneKey = core.sourceFallbackKey(gonePath);
+  assert.deepEqual(Object.keys(migrated.sessions).sort(), [liveKey, goneKey].sort(), "同 id 只留一个键");
+
+  // ---- 可读行映射到稳定 id，贡献取 canonical（不是两份相加）----
+  const live = migrated.sessions[liveKey];
+  assert.equal(live.id, "session-live");
+  assert.equal(live.cwd, liveCwd, "cwd 来自可读的 live 数据");
+  assert.equal(live.label, null, "没有可靠标题就是 null，不编造");
+  assert.deepEqual(live.u, { [MIG_DAY]: { [MODEL]: [4, 2, 1, 0] } }, "贡献来自排名第一的源，不是 7 + 40");
+  assert.equal(live.m, 1);
+  assert.equal(live.t[MIG_DAY], 1);
+  assert.equal(live.ver, 4);
+  assert.equal(live.created, 900);
+  assert.equal(live.last, 1_000);
+  assert.equal(live.sourcePath, livePath);
+  assert.equal(live.sourceRev, "live-1");
+
+  // ---- 缺源行：数字保留、身份诚实 ----
+  const gone = migrated.sessions[goneKey];
+  assert.equal(gone.id, null, "旧行没有 id，不能编一个");
+  assert.equal(gone.cwd, null, "缺 cwd 就用 null（显示时会进「工作目录不可用」）");
+  assert.equal(gone.label, null);
+  assert.equal(gone.m, 2);
+  assert.deepEqual(gone.u[MIG_DAY]["model-legacy"], [5, 5, 0, 0]);
+  assert.deepEqual(gone.u[MIG_DAY2]["model-legacy"], [1, 0, 0, 0]);
+  assert.equal(gone.t[MIG_DAY], 2);
+  assert.equal(gone.sourcePath, gonePath);
+  assert.equal(gone.sourceRev, "gone-1");
+
+  // ---- sources 只索引当前存在的文件；同 id 两份都指向同一个 sessionKey ----
+  assert.deepEqual(migrated.sources[livePath], { rev: "live-1", sessionKey: liveKey });
+  assert.deepEqual(migrated.sources[copyPath], { rev: "copy-1", sessionKey: liveKey });
+  assert.equal(migrated.sources[gonePath], undefined, "已消失的源不进索引");
+
+  // ---- 残差：只留正差，逐桶 clamp ----
+  assert.equal(migrated.legacy.messageCount, 6, "9 - (1 + 2)");
+  assert.equal(migrated.legacy.sessionCount, 3, "5 - 2 个账本会话");
+  assert.equal(migrated.legacy.t[MIG_DAY], 3, "6 - 3");
+  assert.equal(migrated.legacy.t[MIG_DAY2], 1, "2 - 1");
+  assert.deepEqual(migrated.legacy.u[MIG_DAY][MODEL], [2, 0, 0, 0], "model-a 的差值是逐桶算的");
+  assert.deepEqual(migrated.legacy.u[MIG_DAY]["model-other"], [6, 0, 0, 0]);
+  assert.equal(migrated.legacy.u[MIG_DAY]["model-legacy"], undefined, "已完全被账本解释的不进残差");
+  assert.equal(migrated.legacy.u[MIG_DAY2], undefined);
+  assert.ok(Object.values(migrated.legacy.u).every((models) => Object.values(models).every((arr) => arr.every((v) => v >= 0))),
+    "残差里没有负数");
+
+  // ---- 对账：账本 + 残差 === 旧缓存（不丢、不重）----
+  const reconciled = ledgerTotals(migrated.sessions, migrated.legacy);
+  assert.equal(reconciled.messageCount, cacheV3.messageCount, "messageCount 对账");
+  assert.equal(reconciled.sessionCount, cacheV3.sessionCount, "sessionCount 对账");
+  let grandTotal = 0;
+  for (const day of cacheV3.days) {
+    assert.equal(reconciled.turns.get(day.date) || 0, day.turns, `${day.date} 的 turns 对账`);
+    for (const row of day.byModel) {
+      const buckets = reconciled.usage.get(day.date)?.get(row.model) || [0, 0, 0, 0];
+      const expected = [row.input, row.output, row.cacheRead, row.cacheWrite];
+      assert.deepEqual(buckets, expected, `${day.date} ${row.model} 四个桶对账`);
+      grandTotal += buckets.reduce((sum, v) => sum + v, 0);
+    }
+  }
+  assert.equal(grandTotal, 26, "账本 + 残差的总额 = 旧缓存的总额（9+10+6+1）");
+
+  // ---- 逐桶 clamp：缓存比账本小的地方回 0，绝不出现负数 ----
+  const clampCache = {
+    ok: true, schemaVersion: 3, sessionCount: 0, messageCount: 0,
+    days: [{ date: MIG_DAY, turns: 0, byModel: [{ model: MODEL, color: "#000", input: 1, output: 0, cacheRead: 0, cacheWrite: 0, total: 1 }] }],
+  };
+  const clamped = core.migrateV3State({ stateV3: { schema: 3, files: {} }, cacheV3: clampCache, liveSessions });
+  assert.deepEqual(clamped.legacy.u, {}, "账本已经超过缓存：没有残差");
+  assert.equal(clamped.legacy.t[MIG_DAY], undefined);
+  assert.equal(clamped.legacy.messageCount, 0);
+  assert.equal(clamped.legacy.sessionCount, 0);
+
+  // ---- 没有可用旧缓存时不留残差（不编造历史）----
+  for (const bad of [null, undefined, {}, { ok: false, schemaVersion: 3 }, { ok: true, schemaVersion: 2, days: cacheV3.days }]) {
+    const out = core.migrateV3State({ stateV3, cacheV3: bad, liveSessions });
+    assert.deepEqual(out.legacy, EMPTY_LEGACY, `cacheV3=${JSON.stringify(bad)} 时 legacy 为空`);
+    assert.equal(Object.keys(out.sessions).length, 2, "账本本身照常迁移");
+  }
+
+  // ---- 同分时的确定性 tie-break（ver/size 相同 → mtime 降序 → path 升序）----
+  const tieParsed = (input) => ({
+    m: 1, t: { [MIG_DAY]: 1 }, u: { [MIG_DAY]: { [MODEL]: [input, 0, 0, 0] } },
+    h: {}, last: 10, created: 5, ver: 4, id: "session-tie", cwd: liveCwd,
+  });
+  const mtimeTie = core.migrateV3State({
+    stateV3: { schema: 3, files: {} },
+    cacheV3: null,
+    liveSessions: [
+      { path: "a", rev: "ra", size: 10, mtimeMs: 5, id: "session-tie", parsed: tieParsed(1) },
+      { path: "b", rev: "rb", size: 10, mtimeMs: 9, id: "session-tie", parsed: tieParsed(3) },
+    ],
+  });
+  assert.deepEqual(mtimeTie.sessions["id:session-tie"].u[MIG_DAY][MODEL], [3, 0, 0, 0], "同版本同大小取 mtime 新的");
+  assert.equal(mtimeTie.sessions["id:session-tie"].sourcePath, "b");
+  const pathTie = core.migrateV3State({
+    stateV3: { schema: 3, files: {} },
+    cacheV3: null,
+    liveSessions: [
+      { path: "b", rev: "rb", size: 10, mtimeMs: 5, id: "session-tie", parsed: tieParsed(1) },
+      { path: "a", rev: "ra", size: 10, mtimeMs: 5, id: "session-tie", parsed: tieParsed(2) },
+    ],
+  });
+  assert.deepEqual(pathTie.sessions["id:session-tie"].u[MIG_DAY][MODEL], [2, 0, 0, 0], "全都同分按 path 升序，结果确定");
+  assert.deepEqual(pathTie.sources.a, { rev: "ra", sessionKey: "id:session-tie" });
+  assert.deepEqual(pathTie.sources.b, { rev: "rb", sessionKey: "id:session-tie" });
+});
+
+test("testPruneMissingSourcesKeepsRetainedContribution：只清源索引，账本贡献保留", () => {
+  const state = {
+    schema: 4,
+    sources: {
+      "/a": { rev: "1", sessionKey: "id:a" },
+      "/b": { rev: "2", sessionKey: "id:b" },
+    },
+    sessions: {
+      "id:a": { id: "a", cwd: "/w", label: null, created: 0, last: 0, ver: 4, m: 1, t: {}, u: {}, h: {}, sourcePath: "/a", sourceRev: "1" },
+      "id:b": { id: "b", cwd: "/w", label: null, created: 0, last: 0, ver: 4, m: 2, t: {}, u: {}, h: {}, sourcePath: "/b", sourceRev: "2" },
+    },
+    legacy: { u: { [MIG_DAY]: { other: [1, 0, 0, 0] } }, t: { [MIG_DAY]: 1 }, messageCount: 1, sessionCount: 1 },
+  };
+  const snapshot = JSON.stringify(state);
+  const pruned = core.pruneMissingSources(state, ["/a"]);
+  assert.deepEqual(Object.keys(pruned.sources), ["/a"], "只保留仍能发现的源");
+  assert.deepEqual(pruned.sessions, state.sessions, "已消失源的会话贡献必须保留");
+  assert.deepEqual(pruned.legacy, state.legacy, "legacy 残差不动");
+  assert.equal(pruned.schema, 4);
+  assert.equal(JSON.stringify(state), snapshot, "纯函数不修改入参");
+
+  assert.deepEqual(core.pruneMissingSources(state, new Set(["/b"])).sources, {
+    "/b": { rev: "2", sessionKey: "id:b" },
+  }, "也接受 Set");
+  const empty = core.pruneMissingSources({}, null);
+  assert.deepEqual(empty.sources, {});
+  assert.deepEqual(empty.sessions, {});
+  assert.deepEqual(empty.legacy, EMPTY_LEGACY);
+
+  // createSessionRecord：统一从解析态生成账本记录，缺字段补 null/0/空对象
+  const record = core.createSessionRecord({ m: 2, t: { [MIG_DAY]: 1 }, u: {}, h: {}, last: 5, created: 1, ver: 4, id: "x", cwd: "/w" }, "/a", "7");
+  assert.deepEqual(record, {
+    id: "x", cwd: "/w", label: null, created: 1, last: 5, ver: 4, m: 2,
+    t: { [MIG_DAY]: 1 }, u: {}, h: {}, sourcePath: "/a", sourceRev: "7",
+  });
+  const bare = core.createSessionRecord(null, null, null);
+  assert.equal(bare.id, null);
+  assert.equal(bare.cwd, null);
+  assert.equal(bare.label, null);
+  assert.equal(bare.m, 0);
+  assert.deepEqual(bare.t, {});
 });
 
 // ----------------------------------------------------------------- runner ---
