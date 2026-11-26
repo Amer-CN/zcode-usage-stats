@@ -536,6 +536,9 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
     const timedOutMigration = await query(timeoutMigrateCtx.routes, "?refresh=1");
     assert.equal(timedOutMigration.partial, true, "迁移扫描超时 → partial");
     assert.ok((timedOutMigration.warnings || []).some((w) => w.includes("扫描超时")));
+    // 警告是「合并」不是「替换」：旧快照里的 legacy 披露不能因为一次超时扫描就消失
+    assert.ok((timedOutMigration.warnings || []).some((w) => w.includes("归属与小时明细不可用")),
+      "超时响应必须同时保留已发布快照的 legacy 披露");
     // 超时不得发布半份快照：启动时的 legacy-only 快照（旧缓存口径 20）继续服务
     assert.equal(timedOutMigration.grandTotal, 20, "超时保留已发布快照（旧缓存 20，不是半迁移的 17）");
     assert.equal(timedOutMigration.schemaVersion, 4, "已发布 summary 是 schema 4 口径");
