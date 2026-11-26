@@ -483,8 +483,8 @@ test("testMigrateV3StateAndCacheReconcilesWithoutDoubleCounting：迁移保留�
     },
   };
   const liveSessions = [
-    { path: livePath, rev: "live-1", size: 500, mtimeMs: 1_000, id: "session-live", cwd: liveCwd, label: null, parsed: parsedLive },
-    { path: copyPath, rev: "copy-1", size: 100, mtimeMs: 2_000, id: "session-live", cwd: copyCwd, label: null, parsed: parsedCopy },
+    { path: livePath, rev: "live-1", size: 500, mtimeMs: 1_000, parsed: parsedLive },
+    { path: copyPath, rev: "copy-1", size: 100, mtimeMs: 2_000, parsed: parsedCopy },
   ];
   // 旧缓存：既有两份日志能解释的量，也有只有聚合缓存还记得的量（model-other / 多出来的计数）
   const cacheV3 = {
@@ -606,8 +606,8 @@ test("testMigrateV3StateAndCacheReconcilesWithoutDoubleCounting：迁移保留�
     stateV3: { schema: 3, files: {} },
     cacheV3: null,
     liveSessions: [
-      { path: "a", rev: "ra", size: 10, mtimeMs: 5, id: "session-tie", parsed: tieParsed(1) },
-      { path: "b", rev: "rb", size: 10, mtimeMs: 9, id: "session-tie", parsed: tieParsed(3) },
+      { path: "a", rev: "ra", size: 10, mtimeMs: 5, parsed: tieParsed(1) },
+      { path: "b", rev: "rb", size: 10, mtimeMs: 9, parsed: tieParsed(3) },
     ],
   });
   assert.deepEqual(mtimeTie.sessions["id:session-tie"].u[MIG_DAY][MODEL], [3, 0, 0, 0], "同版本同大小取 mtime 新的");
@@ -616,8 +616,8 @@ test("testMigrateV3StateAndCacheReconcilesWithoutDoubleCounting：迁移保留�
     stateV3: { schema: 3, files: {} },
     cacheV3: null,
     liveSessions: [
-      { path: "b", rev: "rb", size: 10, mtimeMs: 5, id: "session-tie", parsed: tieParsed(1) },
-      { path: "a", rev: "ra", size: 10, mtimeMs: 5, id: "session-tie", parsed: tieParsed(2) },
+      { path: "b", rev: "rb", size: 10, mtimeMs: 5, parsed: tieParsed(1) },
+      { path: "a", rev: "ra", size: 10, mtimeMs: 5, parsed: tieParsed(2) },
     ],
   });
   assert.deepEqual(pathTie.sessions["id:session-tie"].u[MIG_DAY][MODEL], [2, 0, 0, 0], "全都同分按 path 升序，结果确定");
@@ -646,7 +646,7 @@ test("testMovedV3RowFoldsIntoLiveSessionByCreated：移动过的旧行按 create
     },
   };
   const liveSessions = [
-    { path: livePath, rev: "new-1", size: 200, mtimeMs: 1_000, id: "session-moved", cwd: liveCwd, label: null, parsed: liveParsed },
+    { path: livePath, rev: "new-1", size: 200, mtimeMs: 1_000, parsed: liveParsed },
   ];
   const migrated = core.migrateV3State({ stateV3, cacheV3: null, liveSessions });
   assert.deepEqual(Object.keys(migrated.sessions), ["id:session-moved"], "旧行折进 live，只剩一份贡献");
@@ -670,7 +670,7 @@ test("testMovedV3RowFoldsIntoLiveSessionByCreated：移动过的旧行按 create
     stateV3,
     cacheV3: null,
     liveSessions: [
-      { path: livePath, rev: "new-1", size: 200, mtimeMs: 1_000, id: "session-other", cwd: liveCwd, label: null, parsed: otherParsed },
+      { path: livePath, rev: "new-1", size: 200, mtimeMs: 1_000, parsed: otherParsed },
     ],
   });
   assert.equal(notMatched.sessions[core.sourceFallbackKey(oldPath)].u[MIG_DAY][MODEL][0], 5, "createdAt 不同不折叠");
@@ -683,8 +683,8 @@ test("testMovedV3RowFoldsIntoLiveSessionByCreated：移动过的旧行按 create
     stateV3,
     cacheV3: null,
     liveSessions: [
-      { path: ambiguousLiveA, rev: "a", size: 10, mtimeMs: 10, id: "session-a", cwd: liveCwd, label: null, parsed: { ...liveParsed, id: "session-a" } },
-      { path: ambiguousLiveB, rev: "b", size: 10, mtimeMs: 20, id: "session-b", cwd: liveCwd, label: null, parsed: { ...liveParsed, id: "session-b", u: { [MIG_DAY]: { [MODEL]: [1, 0, 0, 0] } } } },
+      { path: ambiguousLiveA, rev: "a", size: 10, mtimeMs: 10, parsed: { ...liveParsed, id: "session-a" } },
+      { path: ambiguousLiveB, rev: "b", size: 10, mtimeMs: 20, parsed: { ...liveParsed, id: "session-b", u: { [MIG_DAY]: { [MODEL]: [1, 0, 0, 0] } } } },
     ],
   });
   assert.equal(Object.keys(ambiguous.sessions).length, 3, "两个 live + 一个回退行");
@@ -701,10 +701,68 @@ test("testMovedV3RowFoldsIntoLiveSessionByCreated：移动过的旧行按 create
     },
     cacheV3: null,
     liveSessions: [
-      { path: livePath, rev: "n", size: 10, mtimeMs: 10, id: "session-nocreated", cwd: liveCwd, label: null, parsed: { ...liveParsed, id: "session-nocreated", created: 0 } },
+      { path: livePath, rev: "n", size: 10, mtimeMs: 10, parsed: { ...liveParsed, id: "session-nocreated", created: 0 } },
     ],
   });
   assert.equal(Object.keys(noCreated.sessions).length, 2, "createdAt 缺失/为 0 时不折叠");
+});
+
+test("testMigratedMissingRowsUseRecordedIdAndHideCwd：缺源旧行按记录 id 收敛、cwd 置空", () => {
+  const pathA = sessionPath("proj-t1a", "session.v4");
+  const pathB = sessionPath("proj-t1b", "session.v4");
+  const livePath = sessionPath("proj-t1c", "session.v4");
+  const liveCwd = cwdUnder(ROOT_WORK, "t1");
+  const created = 1_700_000_222_000;
+  // Task-1 时代写下的状态行已经带 id/cwd（当时按文件聚合）
+  const t1Row = (input) => ({
+    rev: "r", m: 1, t: { [MIG_DAY]: 1 }, u: { [MIG_DAY]: { [MODEL]: [input, 0, 0, 0] } }, h: {},
+    last: created + 10, created, ver: 4, id: "session-t1", cwd: "C:\\old\\proj",
+  });
+
+  // 同一个 id 的两条缺源旧行：必须按 id 收敛成一份贡献，而不是两个 path: 键各算一次
+  const twoRows = core.migrateV3State({
+    stateV3: { schema: 3, files: { [pathA]: t1Row(6), [pathB]: t1Row(4) } },
+    cacheV3: null,
+    liveSessions: [],
+  });
+  assert.deepEqual(Object.keys(twoRows.sessions), ["id:session-t1"], "同 id 的缺源旧行只留一份");
+  const collapsed = twoRows.sessions["id:session-t1"];
+  assert.equal(collapsed.id, "session-t1", "记录里的 header id 是可靠身份，保留");
+  assert.equal(collapsed.cwd, null, "缺源行的 cwd 一律 null（归属不可用）");
+  assert.deepEqual(collapsed.u[MIG_DAY][MODEL], [6, 0, 0, 0], "canonical 排名取一份，不相加");
+  assert.deepEqual(Object.keys(twoRows.sources), [], "缺源行不进源索引");
+
+  // T1 时代的「移动」：旧行有 id、live 在另一路径同 id → 只保留 live 那一份
+  const movedT1 = core.migrateV3State({
+    stateV3: { schema: 3, files: { [pathA]: t1Row(6) } },
+    cacheV3: null,
+    liveSessions: [{
+      path: livePath, rev: "live", size: 300, mtimeMs: 9_000,
+      parsed: {
+        m: 2, t: { [MIG_DAY]: 2 }, u: { [MIG_DAY]: { [MODEL]: [9, 0, 0, 0] } }, h: {},
+        last: created + 50, created, ver: 4, id: "session-t1", cwd: liveCwd,
+      },
+    }],
+  });
+  assert.deepEqual(Object.keys(movedT1.sessions), ["id:session-t1"], "同 id 只有一份");
+  assert.deepEqual(movedT1.sessions["id:session-t1"].u[MIG_DAY][MODEL], [9, 0, 0, 0], "贡献取 live 解析结果");
+  assert.equal(movedT1.sessions["id:session-t1"].cwd, liveCwd, "可读行的 cwd 保留");
+  assert.deepEqual(Object.keys(movedT1.sources), [livePath]);
+
+  // liveSessions 契约：身份只从 parsed 的 header 字段取，平铺 id/cwd/label 不再读
+  const flatOnly = core.migrateV3State({
+    stateV3: { schema: 3, files: {} },
+    cacheV3: null,
+    liveSessions: [{
+      path: livePath, rev: "flat", size: 200, mtimeMs: 1,
+      id: "flat-id", cwd: liveCwd, label: "flat-label",
+      parsed: { ...t1Row(3), id: null, cwd: null },
+    }],
+  });
+  assert.deepEqual(Object.keys(flatOnly.sessions), [core.sourceFallbackKey(livePath)], "平铺 id 不参与身份");
+  assert.equal(flatOnly.sessions[core.sourceFallbackKey(livePath)].id, null);
+  assert.equal(flatOnly.sessions[core.sourceFallbackKey(livePath)].cwd, null);
+  assert.equal(flatOnly.sessions[core.sourceFallbackKey(livePath)].label, null);
 });
 
 test("testPruneMissingSourcesKeepsRetainedContribution：只清源索引，账本贡献保留", () => {

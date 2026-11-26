@@ -168,7 +168,8 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   assert.equal(third.scan.read, 1, "只重读追加过的会话");
   assert.equal(third.scan.reused, 1);
 
-  // ---- 复制同一 id 的文件：只能有一份贡献 ----
+  // ---- testMoveAndDeleteRetainSession：复制/移动/删除后仍是一份保留贡献 ----
+  // 复制同一 id 的文件：只能有一份贡献
   fs.copyFileSync(f2, path.join(S3, "session.v3.jsonl.zstd"));
   const f2copy = path.join(S3, "session.v3.jsonl.zstd");
   // Windows 的 CopyFile 会保留 mtime，这里显式改成更新的时间，让副本成为 canonical 源，
@@ -213,6 +214,7 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   assert.deepEqual(Object.keys(stateAfterDelete.sources), [f1], "只清掉已消失的源索引");
   assert.equal(stateAfterDelete.sessions["path:" + path.join(S2, "session.v3.jsonl.zstd").replace(/\\/g, "/")], undefined,
     "按 id 记账，不残留按路径的重复键");
+  console.log("  ok  testMoveAndDeleteRetainSession：复制/移动/删除后仍是一份保留贡献");
 
   // 末尾半帧（正在追加）必须被忽略，不能丢掉已完整的帧
   fs.appendFileSync(f1, Buffer.from([0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x00]));
@@ -355,6 +357,27 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
     assert.equal(afterMigrateRestart.messageCount, 7);
     assert.equal(afterMigrateRestart.sessionCount, 4);
 
+    // ---- 把归档日志恢复回旧路径：同一个会话不能变成两份贡献（restored-archived 变体）----
+    const restoredGoneHeader = { type: "session", version: 3, id: "session-gone", createdAt: t0 - 60_000, cwd: "z" };
+    const restoredGoneEvents = [
+      { type: "request/context", seq: 0, time: t0, data: { model: "model-legacy" } },
+      { type: "step/end", seq: 1, time: t0, data: { turn: 1 } },
+      usageEvent(2, 0, "model-legacy", 5, 5, 0, 0),
+      { type: "step/end", seq: 3, time: t0 + 60_000, data: { turn: 2 } },
+      usageEvent(4, 1, "model-legacy", 0, 0, 0, 0), // 第二条消息但没有用量：只加消息数
+    ];
+    fs.mkdirSync(path.dirname(gonePath), { recursive: true });
+    writeZstd(gonePath, sessionLines(restoredGoneHeader, restoredGoneEvents));
+    const afterArchivedRestore = await query(migrateRestartCtx.routes, "?refresh=1");
+    assert.equal(afterArchivedRestore.grandTotal, 20, "恢复归档日志后仍是同一份贡献（不是 30）");
+    assert.equal(afterArchivedRestore.sessionCount, 4, "会话数不增加");
+    assert.equal(afterArchivedRestore.messageCount, 7, "消息数不增加");
+    assert.equal(afterArchivedRestore.days[0].turns, 5, "turn 数不增加");
+    const stateAfterArchivedRestore = readJson(path.join(CACHE2, "usage-stats-state.json"));
+    assert.equal(stateAfterArchivedRestore.sessions[goneKey], undefined, "path: 回退行被替换，不是并存");
+    assert.ok(stateAfterArchivedRestore.sessions["id:session-gone"], "恢复的日志按 id 记账");
+    assert.deepEqual(Object.keys(stateAfterArchivedRestore.sources).sort(), [fLive, gonePath].sort());
+
     // ---- 迁移遇到超时：保留磁盘上的 schema-3 状态，下一次完整扫描再迁移（R4）----
     fs.writeFileSync(path.join(CACHE2, "usage-stats-state.json"), JSON.stringify(seedState3));
     fs.writeFileSync(path.join(CACHE2, "usage-stats-cache.json"), JSON.stringify(seedCache3));
@@ -375,6 +398,83 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
     assert.equal(recoveredMigration.sessionCount, 4, "迁移后账本 2 + 残差 2");
     assert.equal(recoveredMigration.messageCount, 7);
     assert.equal(readJson(path.join(CACHE2, "usage-stats-state.json")).schema, 4, "完整扫描后才落 schema 4");
+  } finally {
+    process.env.DSH_HOME = HOME;
+    process.env.USAGE_STATS_CACHE_DIR = CACHE;
+  }
+
+  // ---- 迁移那一刻源文件读不出来：先保留回退行，之后同一路径可读时仍只有一个贡献 ----
+  // 评审复现：迁移扫描里 parse 失败 → migrate 只留 path: 回退行且不建源索引；文件修好后
+  // 下一轮解析出 id: 键，如果 remap 只看 sources[path] 就会漏删回退行 → 永久双计。
+  const HOME4 = path.join(TMP, "home4");
+  const SESSIONS4 = path.join(HOME4, "sessions");
+  const CACHE4 = path.join(TMP, "cache4");
+  const brokenDir = path.join(SESSIONS4, "proj-r", "session-restored");
+  fs.mkdirSync(brokenDir, { recursive: true });
+  const fBroken = path.join(brokenDir, "session.v4.jsonl.zstd");
+  fs.writeFileSync(fBroken, Buffer.from([0x00, 0x01, 0x02, 0x03])); // 不是 zstd 帧 → 解析失败
+  const restoredCreated = t0 - 3_600_000;
+  const brokenFallbackKey = "path:" + fBroken.replace(/\\/g, "/");
+  const seedBrokenRow = {
+    rev: "seed-broken", m: 1, t: { [DAY]: 1 }, u: { [DAY]: { "model-gone": [10, 0, 0, 0] } },
+    h: {}, last: t0, created: restoredCreated, ver: 4,
+  };
+  const seedBrokenCache = {
+    ok: true,
+    schemaVersion: 3,
+    sessionCount: 1,
+    messageCount: 1,
+    dayCount: 1,
+    summary: { totalTokens: 10, peakDayTokens: 10, longestSessionMs: 0, currentStreak: 1, longestStreak: 1 },
+    grandTotal: 10,
+    totals: [{ model: "model-gone", color: "#000", input: 10, output: 0, cacheRead: 0, cacheWrite: 0, total: 10 }],
+    days: [{
+      date: DAY,
+      total: 10,
+      turns: 1,
+      byModel: [{ model: "model-gone", color: "#000", input: 10, output: 0, cacheRead: 0, cacheWrite: 0, total: 10 }],
+    }],
+  };
+  fs.mkdirSync(CACHE4, { recursive: true });
+  fs.writeFileSync(path.join(CACHE4, "usage-stats-state.json"), JSON.stringify({ schema: 3, files: { [fBroken]: seedBrokenRow } }));
+  fs.writeFileSync(path.join(CACHE4, "usage-stats-cache.json"), JSON.stringify(seedBrokenCache));
+
+  process.env.DSH_HOME = HOME4;
+  process.env.USAGE_STATS_CACHE_DIR = CACHE4;
+  try {
+    const brokenCtx = makeCtx();
+    const brokenMod = await import(ENTRY + "?migrate-broken=1");
+    brokenMod.apply(brokenCtx.ctx);
+    const afterBroken = await query(brokenCtx.routes, "?refresh=1");
+    assert.equal(afterBroken.partial, true, "迁移扫描里有读不出来的源 → partial");
+    assert.equal(afterBroken.scan.failed, 1);
+    assert.equal(afterBroken.grandTotal, 10, "读不出来时先保留旧行的贡献");
+    assert.equal(afterBroken.sessionCount, 1);
+    const stateAfterBroken = readJson(path.join(CACHE4, "usage-stats-state.json"));
+    assert.equal(stateAfterBroken.schema, 4);
+    assert.deepEqual(Object.keys(stateAfterBroken.sessions), [brokenFallbackKey], "只能有回退行");
+    assert.equal(stateAfterBroken.sessions[brokenFallbackKey].id, null);
+    assert.equal(stateAfterBroken.sessions[brokenFallbackKey].cwd, null);
+    assert.deepEqual(Object.keys(stateAfterBroken.sources), [], "读失败的源不进索引");
+
+    // 同一路径变成可读：必须替换回退行，而不是并排再加一份
+    writeZstd(fBroken, sessionLines(
+      { type: "session", version: 4, id: "session-gone", createdAt: restoredCreated, cwd: "C:\\gone" },
+      [
+        { type: "request/context", seq: 0, time: t0, data: { model: "model-gone" } },
+        { type: "step/end", seq: 1, time: t0, data: { turn: 1 } },
+        usageEvent(2, 0, "model-gone", 10, 0, 0, 0),
+      ],
+    ));
+    const afterReadable = await query(brokenCtx.routes, "?refresh=1");
+    assert.equal(afterReadable.partial, false);
+    assert.equal(afterReadable.grandTotal, 10, "同一会话只有一份贡献（不是 20）");
+    assert.equal(afterReadable.sessionCount, 1, "会话数不重复");
+    assert.equal(afterReadable.messageCount, 1);
+    assert.equal(afterReadable.days[0].turns, 1);
+    const stateAfterReadable = readJson(path.join(CACHE4, "usage-stats-state.json"));
+    assert.deepEqual(Object.keys(stateAfterReadable.sessions), ["id:session-gone"], "回退行被替换，不是并存");
+    assert.deepEqual(Object.keys(stateAfterReadable.sources), [fBroken]);
   } finally {
     process.env.DSH_HOME = HOME;
     process.env.USAGE_STATS_CACHE_DIR = CACHE;
