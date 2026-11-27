@@ -8,7 +8,7 @@
 
 [![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&size=19&pause=1200&color=1D5FD0&center=true&vCenter=true&width=620&lines=%E5%85%A8%E5%8E%86%E5%8F%B2%E4%BC%9A%E8%AF%9D%E6%9C%AC%E5%9C%B0%E6%89%AB%E6%8F%8F%EF%BC%8C%E4%B8%80%E7%9C%BC%E7%9C%8B%E6%87%82%20Token%20%E8%8A%B1%E5%9C%A8%E5%93%AA;%E7%94%A8%E9%87%8F%E8%B6%8B%E5%8A%BF%20%C3%97%20%E6%A8%A1%E5%9E%8B%E4%BB%AA%E8%A1%A8%E7%9B%98%20%C3%97%20%E6%B4%BB%E8%B7%83%E7%83%AD%E5%8A%9B%E5%9B%BE;%E7%BA%AF%E6%9C%AC%E5%9C%B0%E7%BB%9F%E8%AE%A1%20%C2%B7%20%E4%B8%8D%E4%B8%8A%E4%BC%A0%20%C2%B7%20%E9%9B%B6%E5%9B%BE%E8%A1%A8%E5%BA%93%E4%BE%9D%E8%B5%96)](https://git.io/typing-svg)
 
-[![Version](https://img.shields.io/badge/Version-v0.2.0-1D5FD0?style=for-the-badge)](#-版本历史)
+[![Version](https://img.shields.io/badge/Version-v0.3.0-1D5FD0?style=for-the-badge)](#-版本历史)
 [![DSH Plugin](https://img.shields.io/badge/DSH-Plugin-0E7C86?style=for-the-badge)](#-安装)
 [![图表](https://img.shields.io/badge/图表-手写SVG-F59E0B?style=for-the-badge)](#-设计与实现)
 [![License](https://img.shields.io/badge/License-MIT-10B981?style=for-the-badge)](#-许可与致谢)
@@ -27,7 +27,7 @@
 |:---:|:---:|
 | <img src="assets/usage-stats.png" width="400" alt="浅色主题"> | <img src="assets/usage-stats2.png" width="400" alt="深色主题"> |
 
-> 截图为 0.2.0 的左侧栏整页（1280 宽，演示数据）；页脚版本号、更新条与侧栏红点都在其中。
+> 截图为 0.3.0 的工作台整页（1280 宽，演示数据）；模型 → 项目 → 会话下钻、页脚版本号与更新条都在其中。
 
 ## ✨ 功能特性
 
@@ -52,7 +52,7 @@ dsh plugin --profile web add zcode-usage-stats
 ```
 
 > 或从 GitHub 源安装：`dsh plugin --profile web add github:Amer-CN/zcode-usage-stats`。
-> 0.1.2 起要求 DSH `>= 0.2.1-rc.1`；0.2.0 已在 DSH 0.2.2-rc.5 桌面版实测通过。
+> 0.1.2 起要求 DSH `>= 0.2.1-rc.1`；0.3.0 已在 DSH 0.2.2-rc.5 桌面版实测通过。
 >
 > npm 官方源当前 `latest = 0.1.2`；**0.1.3 及以后只在 GitHub 源提供**（左侧栏入口、版本与更新检查、0.2.2-rc.5 复核）。
 > 国内镜像可能晚于 npm 官方源同步；若装到旧版，可临时把 `npm_config_registry`
@@ -86,7 +86,7 @@ https://raw.githubusercontent.com/Amer-CN/zcode-usage-stats/main/plugin-market.j
 - 点项目进会话层：有标签显示标签，没有可靠标题就回退稳定会话 ID（旧格式连 ID 都没有时显示「未知会话」）；右侧是该模型用量与「最近活动」。同样按用量降序，每页 50 条、底部「加载更多」续页，搜索按标签 / ID 过滤。点「查看明细」展开该会话的输入 / 输出 / 缓存读 / 缓存写四桶。
 - 「← 返回项目 / ← 返回模型」逐层退回，日期范围与已选模型都保留；换日期范围会关闭下钻。顶部「刷新」发布新快照后，下钻按新代次从第一页重取，不跨代拼行。
 - **「刷新」**强制重新扫描全部会话。
-- 页脚显示当前版本（如 `v0.2.0`）。仓库打了新 tag 之后，侧栏图标会出现小圆点、页脚出现「vX.Y.Z 可用」：
+- 页脚显示当前版本（如 `v0.3.0`）。仓库打了新 tag 之后，侧栏图标会出现小圆点、页脚出现「vX.Y.Z 可用」：
   **「复制更新指令」**复制出一句话（「我的 DSH 里装了 zcode-usage-stats 插件，帮我把它更新到 vX.Y.Z…」），
   贴给 DSH 里的 AI 让它帮你升即可。本插件不做一键更新。
 
@@ -230,7 +230,7 @@ node tests/host-scan.cjs
 
 宿主侧改动需要重启 DSH 进程才会生效（前端 `lib/client.js` 是热更新，刷新页面即可）。`tests/drilldown-ui.cjs` 用合成 fixtures（8 个模型必然折出「其他」、同名不同路径、缺 `cwd`、legacy 行、两页分页）验证下钻交互，不读本机真实数据；`tests/host-scan.cjs` 用合成会话覆盖多帧 zstd、v3/v4 去重、增量重读、半帧容错与超时续扫，以及归档 / 删除后的保留、移动 / 复制的单份收敛、快照换代与 409 stale。
 
-> **发版用脚本，别手改**：`node scripts/release.mjs 0.2.1` —— 它会跑两套门禁、改版本号、提交、
+> **发版用脚本，别手改**：`node scripts/release.mjs 0.3.0` —— 它会跑两套门禁、改版本号、提交、
 > 把 `plugin-market.json` 指向新的 release commit 并打 tag，最后把 push 命令打出来。
 > 三条硬规则它都替你盯着：**工作区要干净**、**索引必须指向 release commit**、
 > **只推 main 不推 tag，已装用户就永远看不到这一版**（更新检查读的是 tag）。
@@ -241,10 +241,11 @@ node tests/host-scan.cjs
 ## 📜 版本历史
 
 <details>
-<summary><b>当前 v0.2.0</b>（2026-11-23）· 搬到左侧栏 + 版本号与更新检查</summary>
+<summary><b>当前 v0.3.0</b>（2026-11-27）· 模型 → 项目 → 会话下钻 + 工作台改版</summary>
 
 | 版本 | 内容 |
 |------|------|
+| v0.3.0 | ① **模型 → 项目 → 会话下钻**：精确模型 ID（「其他 N 个模型」展开出子模型）、按会话记录的 `cwd` 分项目（文件夹名 + 完整路径，缺 `cwd` 单独一组）、两级搜索与用量降序、会话展开输入 / 输出 / 缓存读 / 缓存写四桶，没有「打开会话」入口。② **保留式会话账本**：按稳定会话 ID 只记一份贡献，归档 / 移动 / 永久删除源日志后总量不下降，进程重启与缓存重建后保留；v3 旧状态 / 缓存迁移不丢已知总量，只有汇总的历史量进「归属不可用（仅历史汇总）」桶，不编造项目或会话。③ **不可变快照 + 鉴权明细 API**：summary 与 `/api/usage-stats/detail`、`/detail/sessions` 读同一个 generation，过期明细回 409，分页 50；明细按需加载，不进首屏。④ **视觉改版**：工作台卡片 + 钴蓝强调 + 大数字字阶，日历带 / 趋势卡 / 模型占比清单区分；明暗双主题、320–1280 响应式；窗口指标一张裁切圆角卡、1px 细线分格。⑤ **门禁扩到 28 项**：新增 usage-core、drilldown-ui、快照恢复、归档 / 删除保留、移动 / 复制收敛、409 stale 与明暗对比度。|
 | v0.2.0 | ① **入口搬家**：从设置面板（内容宽约 410px，图表挤）搬到左侧栏 `sidebar.panellist` + `main` 整页（`id = dsh-usage-stats`），设置页分区删除；页面最大 1240px，指标一行六格、热力图整幅、环图与模型清单左右并排，窄窗口自动堆叠；`main` 座位不给滚动容器，因此整页自己 `height:100% + overflow-y:auto`（否则「全部」这种长内容会被裁掉、滚不动）。② **版本号 + 更新检查**：新增宿主路由 `GET /api/usage-stats/version`，读 GitHub tags（仓库无 Release、npm 停在 0.1.2）、6 小时缓存、失败 30 分钟重试、离线静默；页脚显示 `v0.2.0`，有新版本时出「vX.Y.Z 可用 · 复制更新指令」+ 侧栏图标小圆点，指令是一句可直接丢给 DSH 里 AI 的话（不做一键更新）。③ **DSH 0.2.2-rc.5 复核**：rc.3→rc.4→rc.5 两份升级指引只涉及 LLM 拒答码与网页搜索提供方，插件用到的 `webServer` 精确路由 / `connection.requestRejection` / `profileContext` / `slots` 均未变；真机 1656 会话、63 天、零读取失败，兼容性声明补 rc.4 / rc.5。④ **门禁修复**：`tests/harness.cjs` 此前默认读本机 `~/.dsh/profiles/web/usage-stats-cache.json`，一份 25 天前的旧缓存让 15 项验收只剩 8 项通过；现在默认用合成数据（真实数据要显式 `USAGE_CACHE`），并把热力图「峰值标注圈」从数据点半径断言里拆出来单独断言；新增 `tests/slots.cjs`、`tests/version-core.cjs`、`tests/layout.cjs`，验收从 15 项扩到 26 项（几何断言覆盖 320–1280 五档）|
 | v0.1.4 | ① 复核 DSH 0.2.2-rc.3：`v0.2.2-rc.1` 升级指南 25 条无一命中本插件（会话 v4 日志、`webServer` 精确路由、`connection.requestRejection`、`settings.section` / `.icon` 座位均未变），装载器 `usage-stats` 条目 `active`，真机 1570 会话 0 读取失败。② 扫描提速：解析实现拆到 `lib/scan-core.mjs`，「读文件+解压+解析」搬进 worker 线程池（默认 CPU−1、封顶 4，`USAGE_STATS_WORKERS` 可覆盖，`USAGE_STATS_NO_WORKERS=1` 关掉），JSON.parse 前按事件类型字面量预过滤；冷扫描 **42.7s → 23.0s**（1560 会话 / 887MB 压缩 / 3.45GB 解压量）。③ 首屏不再干等：无缓存时立刻回 `pending` + 扫描进度，前端轮询填充，**首屏响应 42.7s → 1ms**，刷新按钮同样走轮询 |
 | v0.1.3 | 复核 DSH 0.2.2-rc.1：宿主服务（`webServer` 精确路由 / `connection.requestRejection` / `profileContext`）、客户端模块与 `settings.section` 座位、会话 v4 日志格式均无破坏性变更，实测全量 1504 个会话 0 读取失败；新增 `settings.section.icon` 导航图标（0.2.2 新座位，旧版自动跳过）；补充 `locale/*.json` 展示元数据与 `icon.svg`，插件列表不再回退成包名和默认图；兼容性声明补 `0.2.2-rc.1`。npm 官方源停在 0.1.2，0.1.3 以 GitHub tag `v0.1.3` 发布 |
