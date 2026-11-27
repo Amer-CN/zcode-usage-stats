@@ -24,10 +24,10 @@ Rejected alternatives: an editorial paper-style layout (A) as the whole world �
 
 ## Layout
 
-1. **Hero** — kicker, page title, one-line subtitle, range control at the right (wraps under the title on narrow screens).
-2. **KPI row** — five cards: 累计 Token / 单日峰值 / 最长会话 / 当前连续 / 最长连续.
+1. **Hero** — page title, one-line privacy subtitle, range control at the right (wraps under the title on narrow screens).
+2. **KPI row** — 累计 Token is the two-column hero number (38 px); 单日峰值 / 最长会话 / 当前连续 / 最长连续 are four secondary cards.
 3. **Window strip** — one card with six readouts: 窗口 Token / 活跃天数 / 日均 / 会话累计 / 消息累计 / 最常用模型.
-4. **Chart cards** — 活跃分布, 用量趋势, 模型用量 each in their own card; charts keep their existing SVG drawing and scale to the card width.
+4. **Chart areas** — 活跃分布 is a calendar band between two rules (not a card); 用量趋势 and 模型用量 are cards. The model list carries a tinted share bar proportional to each model's percentage. Charts keep their existing SVG drawing and scale to the container width.
 5. **Drilldown card** — breadcrumb/back, search, project/session rows, four-bucket expansion, paging; row hover and spacing make it read as a table.
 6. **Update bar and footer** keep their behavior, restyled to match.
 

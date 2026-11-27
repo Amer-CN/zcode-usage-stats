@@ -469,7 +469,7 @@ window.__ModuleLoader__.load({
 					? "一点 = 一天，点面积 = 累计 Token，小点 = 当日无用量"
 					: "一点 = 一天，点面积 = 当日 Token，小点 = 当日无用量";
 
-			return element("div", { className: "ust-block" },
+			return element("div", { className: "ust-block ust-calendar" },
 				element("div", { className: "ust-block-head" },
 					element("div", null,
 						element("h2", { className: "ust-h2" }, "活跃分布"),
@@ -761,13 +761,14 @@ window.__ModuleLoader__.load({
 							element("svg", { viewBox: "0 0 " + SIZE + " " + SIZE, role: "img", "aria-label": "模型用量刻度环" }, ticks, hitBands),
 							element("div", { className: "ust-donut-center" },
 								element("div", { className: "num" }, fmtLarge(sum)),
-								element("div", { className: "lab" }, "TOKENS"),
+								element("div", { className: "lab" }, "tokens"),
 							),
 						),
 						element("ul", { className: "ust-models" },
 							segs.flatMap((s) => {
 								const folded = Array.isArray(s.children) && s.children.length > 0;
 								const selected = !folded && selectedModel === s.model;
+								const pct = sum > 0 ? Math.round((s.total / sum) * 100) : 0;
 								const row = element("li", {
 									key: s.model,
 									className: "ust-model is-pickable" + (folded ? " is-fold" : "") + (selected ? " is-selected" : ""),
@@ -787,7 +788,12 @@ window.__ModuleLoader__.load({
 										element("span", { title: s.children ? s.children.map((c) => c.model).join("、") : s.model }, s.model)),
 									element("span", { className: "ust-model-row" },
 										element("span", { className: "ust-model-sub" }, fmtLarge(s.total)),
-										element("span", { className: "ust-model-val" }, (sum > 0 ? Math.round((s.total / sum) * 100) : 0) + "%")),
+										element("span", { className: "ust-model-val" }, pct + "%")),
+									element("span", {
+										className: "ust-model-bar " + cB(s.rank),
+										style: { width: Math.max(0, Math.min(100, pct)) + "%" },
+										"aria-hidden": "true",
+									}),
 								);
 								if (!folded || !otherOpen) return [row];
 								// 子模型：每个都是一个独立按钮，选中的是它自己的 ID
@@ -1286,9 +1292,8 @@ window.__ModuleLoader__.load({
 			return element("div", { className: "ust-root ust-page", ref: pageRef },
 				element("div", { className: "ust-header ust-hero" },
 					element("div", { className: "ust-hero-copy" },
-						element("div", { className: "ust-kicker" }, "LOCAL TOKEN LEDGER"),
 						element("h1", { className: "ust-page-title" }, "使用统计"),
-						element("div", { className: "ust-hero-sub" }, "全部数据留在本机 · 按日期、模型与项目追溯"),
+						element("div", { className: "ust-hero-sub" }, "数据来自本机会话日志，不上传。"),
 					),
 					element("div", { className: "ust-rangebox" },
 						element("div", { className: "ust-tabs", role: "tablist" },

@@ -32,7 +32,7 @@
 	display: flex; flex-direction: column; gap: 32px;
 	padding: 0; color: var(--ink);
 	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-	font-size: 13px; line-height: 1.5;
+	font-size: 13.5px; line-height: 1.5;
 	font-variant-numeric: tabular-nums;
 	-webkit-font-smoothing: antialiased;
 }
@@ -96,8 +96,8 @@ body[data-ds-dark-theme] .ust-tab.active { background: var(--ink); color: #19191
 .ust-metric { border-top: 1px solid var(--rule); padding-top: 10px; min-width: 0; }
 .ust-metric-label {
 	display: flex; align-items: center; gap: 5px;
-	font-size: 11px; font-weight: 600; line-height: 1.4; letter-spacing: .04em;
-	color: var(--muted); text-transform: uppercase;
+	font-size: 11px; font-weight: 600; line-height: 1.4; letter-spacing: .02em;
+	color: var(--muted); text-transform: none;
 }
 .ust-metric-label svg { width: 11px; height: 11px; flex: none; opacity: .85; }
 .ust-metric-value { margin-top: 6px; font-size: 25px; font-weight: 700; line-height: 1.15; letter-spacing: -.02em; color: var(--ink); overflow-wrap: anywhere; }
@@ -435,8 +435,8 @@ body[data-ds-dark-theme] .ust-date::-webkit-calendar-picker-indicator { filter: 
    2026-11 视觉改版：现代工作台（卡片 + 钴蓝强调）+ 编辑部字阶
    仅外观：数据口径、交互、无障碍要求均不变。
    ═══════════════════════════════════════════════════════════════ */
-.ust-root { --accent: #2F5FD0; --accent-soft: rgba(47, 95, 208, .10); background: var(--bg); }
-body[data-ds-dark-theme] .ust-root { --accent: #6E8BFF; --accent-soft: rgba(110, 139, 255, .14); }
+.ust-root { --accent: #2F5FD0; background: var(--bg); }
+body[data-ds-dark-theme] .ust-root { --accent: #6E8BFF; }
 
 .ust-page {
 	padding: 32px max(24px, calc((100% - 1200px) / 2)) 48px;
@@ -450,12 +450,11 @@ body[data-ds-dark-theme] .ust-root { --accent: #6E8BFF; --accent-soft: rgba(110,
 	gap: 18px 28px; padding: 2px 0 4px;
 }
 .ust-hero-copy { min-width: 0; }
-.ust-kicker {
-	margin-bottom: 8px; font-size: 10.5px; font-weight: 650;
-	letter-spacing: .2em; text-transform: uppercase; color: var(--faint);
+.ust-page-title {
+	font-family: "Segoe UI Variable Display", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+	font-size: 32px; font-weight: 680; line-height: 1.08; letter-spacing: -.028em;
 }
-.ust-page-title { font-size: 30px; font-weight: 680; line-height: 1.1; letter-spacing: -.025em; }
-.ust-hero-sub { margin-top: 8px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.ust-hero-sub { margin-top: 9px; font-size: 13px; line-height: 1.5; color: var(--muted); }
 .ust-rangebox { padding: 4px; border: 1px solid var(--rule); border-radius: 11px; background: var(--surface); }
 .ust-tabs { gap: 2px; }
 .ust-tab { padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 600; }
@@ -463,21 +462,19 @@ body[data-ds-dark-theme] .ust-root { --accent: #6E8BFF; --accent-soft: rgba(110,
 body[data-ds-dark-theme] .ust-tab.active { background: #2A2F38; color: #FFFFFF; }
 .ust-custom { margin-top: 10px; }
 
-/* —— 顶部指标：五张 KPI 卡 —— */
-.ust-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+/* —— 顶部指标：累计 Token 是主角，占两格；其余四张做辅助读数 —— */
+.ust-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
 .ust-kpis .ust-metric {
-	position: relative; overflow: hidden; min-width: 0;
+	position: relative; min-width: 0;
 	border: 1px solid var(--rule); border-radius: 14px;
 	background: var(--surface); padding: 16px 18px;
 }
-.ust-kpis .ust-metric::after {
-	content: ""; position: absolute; right: -46px; bottom: -78px; width: 150px; height: 150px;
-	pointer-events: none; background: radial-gradient(circle, var(--accent-soft), transparent 70%);
-}
-.ust-kpis .ust-metric-label { font-size: 11px; letter-spacing: .01em; color: var(--muted); }
+.ust-kpis .ust-metric:first-child { grid-column: span 2; padding: 18px 22px; }
+.ust-kpis .ust-metric:first-child .ust-metric-value { margin-top: 12px; font-size: 38px; }
+.ust-kpis .ust-metric-label { font-size: 11.5px; letter-spacing: .01em; color: var(--muted); }
 .ust-kpis .ust-metric-value { margin-top: 10px; font-size: 27px; font-weight: 660; letter-spacing: -.02em; }
 .ust-kpis .ust-metric-value.is-text { font-size: 18px; }
-.ust-kpis .ust-metric-sub { margin-top: 4px; font-size: 11px; color: var(--faint); }
+.ust-kpis .ust-metric-sub { margin-top: 5px; font-size: 11.5px; color: var(--faint); }
 
 /* —— 窗口指标：一张卡里的六格读数 —— */
 .ust-window {
@@ -486,19 +483,25 @@ body[data-ds-dark-theme] .ust-tab.active { background: #2A2F38; color: #FFFFFF; 
 }
 .ust-window .ust-metric { border-top: 0; border-right: 1px solid var(--rule); padding: 11px 18px; }
 .ust-window .ust-metric:last-child { border-right: 0; }
-.ust-window .ust-metric-label { font-size: 11px; color: var(--muted); }
+.ust-window .ust-metric-label { font-size: 11.5px; color: var(--muted); }
 .ust-window .ust-metric-value { margin-top: 4px; font-size: 18px; }
 .ust-window .ust-metric-value.is-text { font-size: 14px; }
-.ust-window .ust-metric-sub { font-size: 10.5px; color: var(--faint); }
+.ust-window .ust-metric-sub { font-size: 11px; color: var(--faint); }
 
 /* —— 图表卡 —— */
 .ust-block {
 	background: var(--card); border: 1px solid var(--rule); border-radius: 16px;
 	padding: 22px 24px; gap: 0;
 }
+/* 日历热力图不做卡片：做成两条细线之间的“日历带”，和下面的卡片区分开 */
+.ust-block.ust-calendar {
+	background: transparent; border: 0;
+	border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule);
+	border-radius: 0; padding: 22px 2px;
+}
 .ust-block-head { margin-bottom: 14px; }
 .ust-h2 { font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
-.ust-block .ust-sub { font-size: 11.5px; line-height: 1.5; color: var(--faint); }
+.ust-block .ust-sub { font-size: 12px; line-height: 1.5; color: var(--faint); }
 .ust-plot svg { border-radius: 8px; }
 .ust-warn {
 	border: 1px solid var(--rule); border-radius: 12px; background: var(--surface);
@@ -510,10 +513,13 @@ body[data-ds-dark-theme] .ust-tab.active { background: #2A2F38; color: #FFFFFF; 
 .ust-legend-item { padding: 2px 4px; border-radius: 6px; font-size: 12px; color: var(--muted); }
 .ust-legend-item:hover { background: var(--hover); color: var(--ink); }
 .ust-models { gap: 2px; margin-top: 4px; }
-.ust-model { padding: 9px 10px; border-bottom: 0; border-radius: 8px; }
+.ust-model { padding: 9px 10px; border-bottom: 0; border-radius: 8px; position: relative; overflow: hidden; }
 .ust-model:hover { background: var(--hover); }
 .ust-model.is-selected { background: var(--hover); box-shadow: inset 2px 0 0 var(--accent); }
 .ust-model.is-pickable { border-radius: 8px; }
+.ust-model-bar { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 0; opacity: .07; pointer-events: none; }
+body[data-ds-dark-theme] .ust-model-bar { opacity: .13; }
+.ust-model-name, .ust-model-row { position: relative; z-index: 1; }
 .ust-model-name { font-size: 12.5px; }
 .ust-model-sub, .ust-model-val { font-size: 12px; color: var(--muted); }
 .ust-model-val { color: var(--ink); }
@@ -541,19 +547,24 @@ body[data-ds-dark-theme] .ust-tab.active { background: #2A2F38; color: #FFFFFF; 
 
 @media (max-width: 980px) {
 	.ust-page { padding: 26px 24px 40px; }
-	.ust-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+	.ust-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.ust-kpis .ust-metric:first-child { grid-column: span 2; }
+	.ust-kpis .ust-metric:first-child .ust-metric-value { font-size: 34px; }
 	.ust-window { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--rule); padding: 1px; }
 	.ust-window .ust-metric { border: 0; background: var(--surface); }
 }
 
 @media (max-width: 680px) {
 	.ust-page { padding: 22px 18px 34px; gap: 16px; }
-	.ust-page-title { font-size: 26px; }
+	.ust-page-title { font-size: 28px; }
 	.ust-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 	.ust-kpis .ust-metric { padding: 14px; }
+	.ust-kpis .ust-metric:first-child { padding: 16px; }
+	.ust-kpis .ust-metric:first-child .ust-metric-value { font-size: 30px; }
 	.ust-kpis .ust-metric-value { font-size: 23px; }
 	.ust-window { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.ust-block { padding: 16px; border-radius: 14px; }
+	.ust-block.ust-calendar { padding: 18px 0; border-radius: 0; }
 	.ust-header.ust-hero { align-items: flex-start; }
 	.ust-rangebox { width: 100%; }
 	.ust-search { flex-basis: 100%; }
@@ -562,6 +573,7 @@ body[data-ds-dark-theme] .ust-tab.active { background: #2A2F38; color: #FFFFFF; 
 @media (max-width: 420px) {
 	.ust-kpis, .ust-window { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 	.ust-kpis .ust-metric { padding: 12px; }
+	.ust-kpis .ust-metric:first-child .ust-metric-value { font-size: 28px; }
 	.ust-kpis .ust-metric-value { font-size: 21px; }
 	.ust-kpis .ust-metric-value.is-text { font-size: 14px; }
 	.ust-kpis .ust-metric-sub { font-size: 10px; }
