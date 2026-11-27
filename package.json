@@ -1,6 +1,6 @@
 {
   "name": "zcode-usage-stats",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "仿zcode的使用统计：在 DeepSeek Harness(DSH) 左侧栏渲染全量会话 Token 用量的整页面板——按天/按小时趋势图、模型用量仪表盘、活跃热力图，支持今天/昨天/最近7·30天/本月/上月/自定义区间；页脚显示版本号并自动检查更新。",
   "type": "module",
   "main": "./lib/index.mjs",
