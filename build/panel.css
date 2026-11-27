@@ -443,6 +443,9 @@ body[data-ds-dark-theme] .ust-root { --accent: #6E8BFF; }
 	display: flex; flex-direction: column; gap: 20px;
 	background: var(--bg);
 }
+/* 固定高度面板里，区块一律不许被 flex 压缩：内容超高就滚动。
+   窗口指标卡带 overflow:hidden，少了这条会被压成 0 高（只剩一条边线）。 */
+.ust-page > * { flex: 0 0 auto; }
 
 /* —— 页头：标题先行，范围选择器做成控件 —— */
 .ust-header.ust-hero {
