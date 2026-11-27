@@ -38,6 +38,18 @@
       },
       "versions": [
         {
+          "version": "0.3.0",
+          "publishTimestamp": 1795787178,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Amer-CN/zcode-usage-stats.git",
+            "commit": "9f87f74eb8f84730f9f9ef4fe897db03a9a443f1"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.1"
+          }
+        },
+        {
           "version": "0.2.0",
           "publishTimestamp": 1795422600,
           "source": {
