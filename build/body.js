@@ -255,7 +255,7 @@ window.__ModuleLoader__.load({
 
 		function SummaryMetrics({ summary }) {
 			const s = summary || {};
-			return element("div", { className: "ust-metrics" },
+			return element("div", { className: "ust-metrics ust-kpis" },
 				element(Metric, { icon: element(IconToken), label: "累计 Token", value: fmtLarge(s.totalTokens), sub: fmtFull(s.totalTokens || 0) }),
 				element(Metric, { icon: element(IconBolt), label: "单日峰值", value: fmtLarge(s.peakDayTokens), sub: "历史最高一天" }),
 				element(Metric, { icon: element(IconChat), label: "最长会话", value: fmtDuration(s.longestSessionMs), sub: "单个会话持续最久", text: true }),
@@ -1284,9 +1284,12 @@ window.__ModuleLoader__.load({
 				: (projectsState.rows.find((row) => row.key === detail.projectKey) || null);
 
 			return element("div", { className: "ust-root ust-page", ref: pageRef },
-				element(SummaryMetrics, { summary: data.summary }),
-				element("div", { className: "ust-header" },
-					element("h1", { className: "ust-page-title" }, "使用统计"),
+				element("div", { className: "ust-header ust-hero" },
+					element("div", { className: "ust-hero-copy" },
+						element("div", { className: "ust-kicker" }, "LOCAL TOKEN LEDGER"),
+						element("h1", { className: "ust-page-title" }, "使用统计"),
+						element("div", { className: "ust-hero-sub" }, "全部数据留在本机 · 按日期、模型与项目追溯"),
+					),
 					element("div", { className: "ust-rangebox" },
 						element("div", { className: "ust-tabs", role: "tablist" },
 							RANGES.map((r) => element("span", {
@@ -1318,7 +1321,8 @@ window.__ModuleLoader__.load({
 						) : null,
 					),
 				),
-				element("div", { className: "ust-metrics" },
+				element(SummaryMetrics, { summary: data.summary }),
+				element("div", { className: "ust-metrics ust-window" },
 					element(Metric, { icon: element(IconToken), label: "窗口 Token", value: fmtLarge(stats.total), sub: fmtFull(stats.total) }),
 					element(Metric, { icon: element(IconCalendar), label: "活跃天数", value: String(stats.activeDays) + " 天", sub: "有用量的天" }),
 					element(Metric, { icon: element(IconTrend), label: "日均", value: fmtLarge(avgPerActive), sub: "按活跃天平均" }),

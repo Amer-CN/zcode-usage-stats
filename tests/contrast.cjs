@@ -7,10 +7,10 @@ function lum(hex) {
 }
 function ratio(a, b) { const l1 = lum(a), l2 = lum(b); const hi = Math.max(l1, l2), lo = Math.min(l1, l2); return (hi + 0.05) / (lo + 0.05); }
 
-const LIGHT = { bg: '#EFEEEA', ink: '#191918', muted: '#5F5E59', faint: '#86857F', rule: '#C4C3BC',
-  l0: '#191918', l1: '#3F3E3A', l2: '#5A5954', l3: '#78776F', l4: '#93928A', l5: '#A9A8A0', quiet: '#C4C3BC' };
-const DARK = { bg: '#1B1A18', ink: '#F2F1ED', muted: '#A5A49E', faint: '#74736E', rule: '#3B3A35',
-  l0: '#F2F1ED', l1: '#D6D5CF', l2: '#B4B3AD', l3: '#8F8E88', l4: '#6A6963', l5: '#4A4944', quiet: '#35342F' };
+const LIGHT = { bg: '#F5F6F8', ink: '#14161B', muted: '#5F6672', faint: '#7A828E', rule: '#C9D0DA',
+  l0: '#14161B', l1: '#3B3F47', l2: '#565B64', l3: '#737985', l4: '#8E949E', l5: '#A7ADB6', quiet: '#C9D0DA' };
+const DARK = { bg: '#0B0D10', ink: '#E8EAED', muted: '#9BA1AB', faint: '#6E7480', rule: '#2E343E',
+  l0: '#E8EAED', l1: '#C9CDD3', l2: '#A9AFB8', l3: '#8A909A', l4: '#6B717C', l5: '#4C525C', quiet: '#2E343E' };
 
 const rules = [
   ['正文 ink', 'ink', 4.5],
