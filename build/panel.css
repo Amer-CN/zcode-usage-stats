@@ -403,9 +403,9 @@ body[data-ds-dark-theme] .ust-date::-webkit-calendar-picker-indicator { filter: 
 .ust-sess-last { flex: none; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 .ust-sess-exp { flex: none; margin-left: auto; padding: 4px 10px; font-size: 11.5px; }
 
-/* 四桶：输入 / 输出 / 缓存读 / 缓存写（全量数字） */
+/* 四个 token 桶 + DSH 口径缓存命中率（全量数字 / 两位小数百分比） */
 .ust-buckets {
-	display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+	display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;
 	padding: 10px 12px;
 	background: var(--surface); border: 1px solid var(--rule); border-radius: 8px;
 }

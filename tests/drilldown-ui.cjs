@@ -181,8 +181,8 @@ test("testSearchFiltersOnlyTheirLevel", async () => {
   assert.equal(metricValue(h, "窗口 Token"), tokenBefore, "会话搜索不改变窗口 Token");
 });
 
-// ── 5. 会话展开显示四个桶，且没有「打开会话」动作 ───────────
-test("testSessionExpansionShowsFourBucketsAndNoOpenAction", async () => {
+// ── 5. 会话展开显示四个 token 桶 + DSH 口径缓存命中率，且没有「打开会话」动作 ───────────
+test("testSessionExpansionShowsBucketsAndCacheHitWithoutOpenAction", async () => {
   const h = await boot();
   await h.click("选择模型 model-a");
   await h.click(projectAria(h, paths.ALPHA));
@@ -192,14 +192,14 @@ test("testSessionExpansionShowsFourBucketsAndNoOpenAction", async () => {
 
   await h.click("展开会话 sess-1");
   const buckets = h.nodesOfClass("ust-bucket");
-  assert.equal(buckets.length, 4, "四桶各一格");
+  assert.equal(buckets.length, 5, "四个 token 桶 + 缓存命中率各一格");
   const pairs = {};
   for (const bucket of buckets) {
     const label = h.findIn(bucket, (n) => h.hasClass(n, "ust-bucket-lab"));
     const value = h.findIn(bucket, (n) => h.hasClass(n, "ust-bucket-val"));
     pairs[h.textOf(label)] = h.textOf(value);
   }
-  assert.deepEqual(pairs, { 输入: "100", 输出: "20", 缓存读: "300", 缓存写: "40" });
+  assert.deepEqual(pairs, { 输入: "100", 输出: "20", 缓存读: "300", 缓存写: "40", 缓存命中: "68.18%" });
 
   // 没有打开/跳转会话的动作
   const list = h.findByClass("ust-drill-list");
@@ -212,6 +212,31 @@ test("testSessionExpansionShowsFourBucketsAndNoOpenAction", async () => {
   // 折叠后桶消失
   await h.click("收起会话 sess-1");
   assert.equal(h.findByClass("ust-buckets"), null, "折叠后明细隐藏");
+});
+
+test("testCacheHitShowsDashWhenPromptTokensAreZero", async () => {
+  const h = createHarness();
+  h.setResponder((req) => {
+    if (req.path !== "/api/usage-stats/detail/sessions") return undefined;
+    const body = h.sessionsBody(req);
+    return {
+      status: 200,
+      body: {
+        ...body,
+        sessions: [{ id: "sess-1", label: null, last: 0, total: 20, input: 0, output: 20, cacheRead: 0, cacheWrite: 0, projectKey: paths.ALPHA }],
+        nextOffset: null,
+      },
+    };
+  });
+  await h.mount();
+  await h.click("全部");
+  await h.click("选择模型 model-a");
+  await h.click(projectAria(h, paths.ALPHA));
+  await h.click("展开会话 sess-1");
+  const hit = h.nodesOfClass("ust-bucket").find((bucket) => h.textOf(bucket).indexOf("缓存命中") >= 0);
+  assert.ok(hit, "显示缓存命中率格");
+  const value = h.findIn(hit, (n) => h.hasClass(n, "ust-bucket-val"));
+  assert.equal(h.textOf(value), "—", "提示词 token 分母为 0 时显示未知");
 });
 
 // ── 6. 409：重载 summary 一次 + 重试一次；再 409 就报错 ──────

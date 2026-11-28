@@ -825,6 +825,16 @@ window.__ModuleLoader__.load({
 		const DETAIL_PROJECTS = "/api/usage-stats/detail";
 		const DETAIL_SESSIONS = "/api/usage-stats/detail/sessions";
 		const BUCKET_FIELDS = [["输入", "input"], ["输出", "output"], ["缓存读", "cacheRead"], ["缓存写", "cacheWrite"]];
+		// 与 DSH 0.2.2-rc.5「统计」页一致：缓存读 ÷（输入 + 缓存读 + 缓存写）。
+		// 分母为 0 时未知，不把「没有提示词 token」误报成 0% 命中。
+		function cacheHitPercent(row) {
+			const input = Number(row && row.input) || 0;
+			const read = Number(row && row.cacheRead) || 0;
+			const write = Number(row && row.cacheWrite) || 0;
+			const prompt = input + read + write;
+			if (!(prompt > 0)) return "—";
+			return (Math.min(1, read / prompt) * 100).toFixed(2) + "%";
+		}
 		const emptyDrill = () => ({ level: "models", model: null, projectKey: null, projectQuery: "", sessionQuery: "", offset: 0, expandedSessionId: null });
 		const emptyProjects = () => ({ loading: false, rows: [], error: null });
 		const emptySessions = () => ({ loading: false, loadingMore: false, rows: [], error: null, nextOffset: null, generation: null });
@@ -899,6 +909,10 @@ window.__ModuleLoader__.load({
 								element("span", { className: "ust-bucket-lab" }, label),
 								element("span", { className: "ust-bucket-val" }, fmtFull(row[field])),
 							)),
+							element("div", { key: "cacheHit", className: "ust-bucket" },
+								element("span", { className: "ust-bucket-lab", title: "缓存读 ÷（输入 + 缓存读 + 缓存写）" }, "缓存命中"),
+								element("span", { className: "ust-bucket-val" }, cacheHitPercent(row)),
+							),
 						) : null,
 					);
 				}));
