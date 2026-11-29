@@ -17,7 +17,8 @@ function writeRecord(id, record) {
 }
 
 function recordWithTitle(title, fallback = "first message fallback") {
-  return { rows: { title: { val: title }, titleInput: { val: { first: { text: fallback } } } } };
+  // 真实 projcache 文件是 {version, record:{identity, rows}} 两层包装（DSH storage schema 7）。
+  return { version: 7, record: { identity: { formatVersion: 4 }, rows: { title: { val: title }, titleInput: { val: { first: { text: fallback } } } } } };
 }
 
 async function countReads(file, run) {
