@@ -1176,7 +1176,9 @@ window.__ModuleLoader__.load({
 			const projectsGenRef = react.useRef(null);
 			const sessionsGenRef = react.useRef(null);
 			const publishedGenerationRef = react.useRef(null);
-			const detailReloadDepthRef = react.useRef(0);
+			const summaryRequestSeqRef = react.useRef(0);
+			const forcedLoadSeqRef = react.useRef(0);
+			const activeForcedLoadRef = react.useRef(null);
 			// 整页宽度实测：≥900px 时趋势图与模型环图左右并排（窄窗口上下堆叠）
 			const [pageRef, pageW] = useMeasure();
 			const version = useVersionInfo();
@@ -1190,25 +1192,34 @@ window.__ModuleLoader__.load({
 				setProjectsState(emptyProjects());
 				setSessionsState(emptySessions());
 				setDetail((d) => (d.level === "sessions" ? { ...d, offset: 0, expandedSessionId: null } : d));
-				// 409 的当前 effect 自己会重试；再推一次 refreshSeq 会额外多发一次请求。
+				// 仍存活的 409 owner 会自己重试；已取消的 owner 必须调度一次 refetch。
 				if (refetch) setRefreshSeq((n) => n + 1);
 			}, []);
 
 			// 返回解析后的 JSON：detail 命中 409 时要读重载 summary 的新 generation
-			const load = react.useCallback(async (force) => {
-				setLoading(true);
+			const load = react.useCallback(async (force, detailOwner) => {
+				// loading 只属于挂载/手动强制刷新；409 的 detail 恢复不能提前结束它。
+				const forcedSeq = force ? ++forcedLoadSeqRef.current : 0;
+				if (force) {
+					activeForcedLoadRef.current = forcedSeq;
+					setLoading(true);
+				}
 				let json = null;
+				let requestSeq = 0;
 				try {
 					let path = "/api/usage-stats" + (force ? "?refresh=1" : "");
 					for (let attempt = 0; ; attempt++) {
+						requestSeq = ++summaryRequestSeqRef.current;
 						const res = await fetch(path, { credentials: "same-origin" });
 						if (!res.ok) throw new Error("HTTP " + res.status);
 						json = await res.json();
 						if (!json || (json.ok === false && json.pending !== true)) throw new Error((json && json.error) || "响应异常");
+						const latest = requestSeq === summaryRequestSeqRef.current;
 						// SWR：refreshing 也先发布手里的旧快照；气泡负责说明数据尚未更新。
-						if (json.pending !== true) {
+						// 后发出的 summary 已发布时，迟到的旧响应只能结束自己的轮询，不能覆盖数据。
+						if (latest && json.pending !== true) {
 							const generation = typeof json.generation === "string" ? json.generation : "";
-							if (publishedGenerationRef.current !== null && publishedGenerationRef.current !== generation) invalidateDetails(detailReloadDepthRef.current === 0);
+							if (publishedGenerationRef.current !== null && publishedGenerationRef.current !== generation) invalidateDetails(!detailOwner || detailOwner.live === false);
 							publishedGenerationRef.current = generation;
 							setData(json);
 							setProgress(null);
@@ -1218,16 +1229,21 @@ window.__ModuleLoader__.load({
 						// 首屏不再干等整轮扫描（冷扫描 20s+ 时尤其明显）
 						const waiting = json.pending === true || (force && json.refreshing === true);
 						if (!waiting) break;
-						if (json.progress && json.progress.total) setProgress(json.progress);
+						if (latest && json.progress && json.progress.total) setProgress(json.progress);
 						if (attempt > 400) throw new Error("扫描耗时过长，请稍后点刷新重试");
 						await new Promise((resolve) => setTimeout(resolve, 1200));
 						path = "/api/usage-stats";
 					}
+					if (!force && requestSeq !== summaryRequestSeqRef.current) json = null;
 				} catch (e) {
-					setError(String((e && e.message) || e));
+					if (requestSeq === summaryRequestSeqRef.current) setError(String((e && e.message) || e));
 					json = null;
+				} finally {
+					if (force && activeForcedLoadRef.current === forcedSeq) {
+						activeForcedLoadRef.current = null;
+						setLoading(false);
+					}
 				}
-				setLoading(false);
 				return json;
 			}, [invalidateDetails]);
 
@@ -1260,10 +1276,7 @@ window.__ModuleLoader__.load({
 					+ (params.offset !== undefined ? "&offset=" + encodeURIComponent(String(params.offset)) : "");
 				let res = await fetch(makeUrl(generation), { credentials: "same-origin" });
 				if (res.status === 409) {
-					detailReloadDepthRef.current += 1;
-					let fresh;
-					try { fresh = await load(false); }
-					finally { detailReloadDepthRef.current -= 1; }
+					const fresh = await load(false, params.owner);
 					const next = fresh && typeof fresh.generation === "string" ? fresh.generation : "";
 					if (!next) throw new Error("数据已过期，请点刷新后重试");
 					res = await fetch(makeUrl(next), { credentials: "same-origin" });
@@ -1290,8 +1303,9 @@ window.__ModuleLoader__.load({
 					return;
 				}
 				let live = true;
+				const owner = { live: true };
 				setProjectsState((s) => ({ ...s, loading: true, error: null }));
-				loadProjects({ generation, model: detail.model, from: fromKey, to: toKey, query: detail.projectQuery })
+				loadProjects({ generation, model: detail.model, from: fromKey, to: toKey, query: detail.projectQuery, owner })
 					.then((json) => {
 						if (!live) return;
 						const gen = json && typeof json.generation === "string" ? json.generation : generation;
@@ -1308,7 +1322,7 @@ window.__ModuleLoader__.load({
 						if (!live) return;
 						setProjectsState({ loading: false, rows: [], error: String((e && e.message) || e) });
 					});
-				return () => { live = false; };
+				return () => { live = false; owner.live = false; };
 			}, [detail.level, detail.model, detail.projectQuery, fromKey, toKey, detailSeq, refreshSeq]);
 
 			// 会话层：同一快照/模型/窗口/项目；offset > 0 = 追加下一页
@@ -1332,10 +1346,11 @@ window.__ModuleLoader__.load({
 					return;
 				}
 				let live = true;
+				const owner = { live: true };
 				setSessionsState((s) => (paging ? { ...s, loadingMore: true, error: null } : { ...emptySessions(), loading: true }));
 				loadSessions({
 					generation, model: detail.model, from: fromKey, to: toKey,
-					projectKey: detail.projectKey, query: detail.sessionQuery, offset: paging ? detail.offset : 0,
+					projectKey: detail.projectKey, query: detail.sessionQuery, offset: paging ? detail.offset : 0, owner,
 				})
 					.then((json) => {
 						if (!live) return;
@@ -1373,7 +1388,7 @@ window.__ModuleLoader__.load({
 						if (!live) return;
 						setSessionsState((s) => ({ ...s, loading: false, loadingMore: false, error: String((e && e.message) || e) }));
 					});
-				return () => { live = false; };
+				return () => { live = false; owner.live = false; };
 			}, [detail.level, detail.model, detail.projectKey, detail.sessionQuery, detail.offset, fromKey, toKey, detailSeq, refreshSeq]);
 
 			// 换日期范围（含自定义应用）：下钻回到 models 并清掉选择/搜索，日期与模型不互相污染

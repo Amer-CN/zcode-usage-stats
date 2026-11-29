@@ -32,7 +32,7 @@ function makeReact() {
     },
     useMemo(fn) { cur.idx++; return fn(); },
     useCallback(fn) { cur.idx++; return fn; },
-    useRef() { const i = cur.idx++, s = cur.s; if (!s.slots[i]) s.slots[i] = { v: { current: { getBoundingClientRect: () => ({ width: PANEL_W, height: 300 }) } } }; return s.slots[i].v; },
+    useRef(init) { const i = cur.idx++, s = cur.s; if (!s.slots[i]) s.slots[i] = { v: { current: init } }; return s.slots[i].v; },
     useEffect(fn) { cur.idx++; cur.s.effects.push(fn); },
     __cur: cur,
   };
@@ -155,8 +155,12 @@ function ser(node, out, react) {
   }
   if (node.type === FRAG) { ser(node.children, out, react); return; }
   const tag = node.type, attrs = [];
+  const ref = node.props && node.props.ref;
+  if (ref && typeof ref === 'object' && ref.current === null) {
+    ref.current = { getBoundingClientRect: () => ({ width: PANEL_W, height: 300 }), scrollLeft: 0, scrollWidth: 0 };
+  }
   for (const [k, v] of Object.entries(node.props || {})) {
-    if (k === 'children' || k === 'key') continue;
+    if (k === 'children' || k === 'key' || k === 'ref') continue;
     if (typeof v === 'function') continue;
     if (v === null || v === undefined || v === false) continue;
     if (k === 'style' && typeof v === 'object') { attrs.push('style="' + Object.entries(v).map(([a, b]) => a.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()) + ':' + b).join(';') + '"'); continue; }

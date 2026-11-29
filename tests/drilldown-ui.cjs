@@ -53,6 +53,12 @@ function activeTabs(h) {
     .map((n) => h.textOf(n));
 }
 
+function deferredResponse() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
 // ── 1. 精确模型 + 日期窗口 + 层级导航 ───────────────────────
 test("testExactModelDateWindowAndNavigationPreserveSelection", async () => {
   const h = await boot();
@@ -580,6 +586,75 @@ test("testAutomaticGenerationChangeResetsSessionDrilldownToFirstPage", async () 
   assert.equal(afterRefresh[0].params.get("generation"), "gen-2");
   assert.deepEqual(h.nodesOfClass("ust-sess-label").map((node) => h.textOf(node)), ["自动刷新后的会话"], "旧代次所有分页行已清除");
   assert.equal(h.findByClass("ust-refresh-bubble"), null);
+});
+
+test("testDetail409CannotFinishForcedRefreshOrPublishStalePoll", async () => {
+  const h = createHarness();
+  const forcedPoll = deferredResponse();
+  let summaryCalls = 0;
+  let projectCalls = 0;
+  h.setResponder((req) => {
+    if (req.path === "/api/usage-stats") {
+      summaryCalls++;
+      if (summaryCalls === 1) return { status: 200, body: { ...h.summaryBody("gen-1"), refreshing: true } };
+      if (summaryCalls === 2) return forcedPoll.promise;
+      const body = h.summaryBody("gen-2");
+      body.summary.totalTokens += 1;
+      return { status: 200, body: { ...body, refreshing: false } };
+    }
+    if (req.path === "/api/usage-stats/detail") {
+      projectCalls++;
+      if (projectCalls === 1) return { status: 409, body: { ok: false, stale: true } };
+      return { status: 200, body: h.projectsBody(req, "gen-2") };
+    }
+    return null;
+  });
+  await h.mount();
+  await h.click("全部");
+  await h.advanceTime(1200);
+  assert.equal(h.inflight, 1, "强制刷新的第二次 summary 响应被延迟");
+
+  await h.click("选择模型 model-a");
+  assert.equal(summaryCalls, 3, "409 恢复已读取更新的 summary");
+  assert.ok(h.findByClass("ust-refresh-bubble"), "409 恢复不能提前结束强制刷新气泡");
+  const refresh = h.find((node) => typeof node.props.onClick === "function" && node.props.title === "重新扫描本机全部会话记录");
+  assert.ok(refresh, "刷新按钮存在");
+  assert.equal(refresh.props.disabled, true, "强制刷新仍在等待时不能重新点击");
+
+  forcedPoll.resolve({ status: 200, body: { ...h.summaryBody("gen-1"), refreshing: false } });
+  await h.flush();
+  const totalMetric = h.nodesOfClass("ust-metric").find((node) => h.textOf(node).includes("累计 Token"));
+  assert.equal(h.textOf(h.findIn(totalMetric, (node) => h.hasClass(node, "ust-metric-sub"))), "21,601", "迟到的旧轮询响应不能覆盖新快照");
+  assert.equal(h.findByClass("ust-refresh-bubble"), null, "强制刷新自己的轮询完成后才移除气泡");
+});
+
+test("testBackDuring409ReloadStillRefetchesProjectsForNewGeneration", async () => {
+  const h = await boot();
+  await h.click("选择模型 model-a");
+  assert.equal(h.detailRequests("projects").length, 1, "项目层先加载 gen-1");
+  const recovery = deferredResponse();
+  let sessionCalls = 0;
+  h.setResponder((req) => {
+    if (req.path === "/api/usage-stats") return recovery.promise;
+    if (req.path === "/api/usage-stats/detail/sessions") {
+      sessionCalls++;
+      if (sessionCalls === 1) return { status: 409, body: { ok: false, stale: true } };
+      return { status: 200, body: h.sessionsBody(req, "gen-2") };
+    }
+    return null;
+  });
+  await h.click(projectAria(h, paths.ALPHA));
+  assert.equal(h.inflight, 1, "会话 409 的 summary 恢复被延迟");
+
+  await h.click("返回项目列表");
+  assert.equal(h.detailRequests("projects").length, 1, "返回时暂时复用同签名项目缓存");
+  recovery.resolve({ status: 200, body: h.summaryBody("gen-2") });
+  await h.flush();
+
+  const projects = h.detailRequests("projects");
+  assert.equal(projects.length, 2, "旧会话 owner 已取消时，项目层仍须为新代次重取");
+  assert.equal(projects[1].params.get("generation"), "gen-2");
+  assert.ok(h.findByAria(projectAria(h, paths.ALPHA)), "新代次项目行可见， drilldown 不留空白");
 });
 
 test("testRefreshBubbleStyleIsFixedNonBlockingAndReducedMotionSafe", () => {
