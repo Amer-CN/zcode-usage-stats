@@ -201,6 +201,7 @@ window.__ModuleLoader__.load({
 		const IconTrend = () => icon(["M23 6l-9.5 9.5-5-5L1 18", "M17 6h6v6"]);
 		const IconMail = () => icon(["M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z", "M22 6l-10 7L2 6"]);
 		const IconRefresh = () => icon(["M23 4v6h-6", "M1 20v-6h6", "M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"]);
+		const IconArrowLeft = () => icon(["M19 12H5", "M12 19l-7-7 7-7"]);
 
 		// ---------- 版本信息（宿主 /api/usage-stats/version，6 小时缓存） ----------
 		// 侧栏图标和面板页脚共用一次请求：模块级缓存 + 同一个 in-flight promise。
@@ -1081,10 +1082,10 @@ window.__ModuleLoader__.load({
 			return element("section", { className: "ust-block ust-drill", "aria-label": "模型明细" },
 				element("div", { className: "ust-drill-head" },
 					element("button", {
-						type: "button", className: "ust-btn ust-btn--ghost ust-drill-back",
+						type: "button", className: "ust-drill-back",
 						"aria-label": atSessions ? "返回项目列表" : "返回模型列表",
 						onClick: p.onBack,
-					}, atSessions ? "← 返回项目" : "← 返回模型"),
+					}, element(IconArrowLeft), atSessions ? "返回项目" : "返回模型"),
 					element("div", { className: "ust-drill-crumb" },
 						element("span", { className: "ust-crumb" }, "模型"),
 						element("span", { className: "ust-crumb-sep" }, "/"),

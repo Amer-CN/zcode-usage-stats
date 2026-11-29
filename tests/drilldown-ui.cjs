@@ -59,6 +59,61 @@ function deferredResponse() {
   return { promise, resolve };
 }
 
+// ── Task 5：下钻返回改为带 SVG 箭头的文字链接 ────────────────
+test("testBackControlUsesSvgTextLinkAndKeepsNavigationContract", async () => {
+  const h = await boot();
+  const assertTextLink = (button, label) => {
+    assert.ok(button, "显示" + label + "控件");
+    assert.equal(button.host, "button", "返回仍是原生 button");
+    assert.ok(h.hasClass(button, "ust-drill-back"), "保留下钻返回样式钩子");
+    assert.equal(h.hasClass(button, "ust-btn"), false, "不再使用通用按钮样式");
+    assert.equal(h.hasClass(button, "ust-btn--ghost"), false, "不再使用幽灵按钮样式");
+    assert.equal(h.textOf(button), label, "可见文案不带文本箭头");
+    const arrow = h.findIn(button, (node) => node.host === "svg");
+    assert.ok(arrow && arrow.props["aria-hidden"] === "true", "装饰性 SVG 箭头不进入辅助技术树");
+    assert.ok(h.findIn(arrow, (node) => node.host === "path"), "SVG 内绘制箭头路径");
+    assert.equal(typeof button.props.onClick, "function", "保留点击处理");
+  };
+
+  await h.click("选择模型 model-a");
+  let back = h.findByAria("返回模型列表");
+  assertTextLink(back, "返回模型");
+  const projectsBeforeModelBack = h.detailRequests("projects").length;
+  await h.click("返回模型列表");
+  assert.equal(h.findByAria("搜索项目"), null, "点击返回模型关闭项目层");
+  assert.equal(h.detailRequests("projects").length, projectsBeforeModelBack, "返回模型不重复请求项目");
+
+  await h.click("选择模型 model-a");
+  await h.click(projectAria(h, paths.ALPHA));
+  back = h.findByAria("返回项目列表");
+  assertTextLink(back, "返回项目");
+  const projectsBeforeProjectBack = h.detailRequests("projects").length;
+  const sessionsBeforeProjectBack = h.detailRequests("sessions").length;
+  await h.click("返回项目列表");
+  assert.ok(h.findByAria("搜索项目"), "点击返回项目回到项目层");
+  assert.equal(h.findByAria("搜索会话"), null, "返回项目后关闭会话层");
+  assert.equal(h.detailRequests("projects").length, projectsBeforeProjectBack, "返回项目不重复请求项目");
+  assert.equal(h.detailRequests("sessions").length, sessionsBeforeProjectBack, "返回项目不重复请求会话");
+});
+
+test("testBackControlStyleIsTransparentBorderlessThemedAndMobileSized", () => {
+  const css = fs.readFileSync(path.join(__dirname, "..", "build", "panel.css"), "utf8");
+  const rules = [...css.matchAll(/\.ust-drill-back\s*\{([^}]*)\}/g)].map((match) => match[1]);
+  assert.ok(rules.length > 0, "存在下钻返回样式");
+  const declarations = rules.join(";");
+  const borders = [...declarations.matchAll(/border\s*:\s*([^;]+)/g)].map((match) => match[1].trim());
+  assert.ok(borders.every((value) => /^(?:0|0px|none)$/.test(value)), "下钻返回的所有规则均无边框");
+  assert.ok(/background\s*:\s*transparent/.test(declarations), "下钻返回使用透明背景");
+
+  const hover = /\.ust-drill-back:hover\s*\{([^}]*)\}/.exec(css);
+  assert.ok(hover && /color\s*:\s*var\(--accent\)/.test(hover[1]), "悬停使用钴蓝主题色");
+  const focus = /\.ust-drill-back:focus-visible\s*\{([^}]*)\}/.exec(css);
+  assert.ok(focus && /outline\s*:\s*2px\s+solid\s+var\(--accent\)/.test(focus[1]), "键盘焦点使用清晰的钴蓝轮廓");
+
+  const mobile = /@media\s*\(max-width:\s*680px\)\s*\{[\s\S]*?\.ust-drill-back\s*\{([^}]*)\}/.exec(css);
+  assert.ok(mobile && /min-height\s*:\s*44px/.test(mobile[1]), "移动端返回控件最小高度为 44px");
+});
+
 // ── 1. 精确模型 + 日期窗口 + 层级导航 ───────────────────────
 test("testExactModelDateWindowAndNavigationPreserveSelection", async () => {
   const h = await boot();

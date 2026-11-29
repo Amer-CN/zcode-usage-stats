@@ -376,7 +376,15 @@ body[data-ds-dark-theme] .ust-date::-webkit-calendar-picker-indicator { filter: 
 /* 下钻面板 */
 .ust-drill { gap: 14px; }
 .ust-drill-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
-.ust-drill-back { flex: none; padding-left: 0; padding-right: 6px; }
+.ust-drill-back {
+	display: inline-flex; align-items: center; gap: 6px; flex: none;
+	padding: 4px 0; font: inherit; font-size: 12px; font-weight: 600; line-height: 1.4; color: var(--muted);
+	background: transparent; border: 0; border-radius: 4px; cursor: pointer;
+	transition: color .15s ease;
+}
+.ust-drill-back svg { width: 16px; height: 16px; flex: none; }
+.ust-drill-back:hover { color: var(--accent); }
+.ust-drill-back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ust-drill-crumb {
 	display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px;
 	min-width: 0; font-size: 12px; line-height: 1.45; color: var(--muted);
@@ -580,7 +588,7 @@ body[data-ds-dark-theme] .ust-model-bar { opacity: .13; }
 /* —— 下钻明细 —— */
 .ust-drill { gap: 12px; }
 .ust-drill-head { gap: 10px 14px; }
-.ust-drill-back { border: 1px solid var(--rule); border-radius: 8px; }
+.ust-drill-back { min-height: 32px; }
 .ust-search {
 	background: var(--bg); border: 1px solid var(--rule); border-radius: 9px;
 	padding: 7px 12px; font-size: 12px; color: var(--ink);
@@ -626,6 +634,7 @@ body[data-ds-dark-theme] .ust-model-bar { opacity: .13; }
 	.ust-block.ust-calendar { padding: 18px 0; border-radius: 0; }
 	.ust-header.ust-hero { align-items: flex-start; }
 	.ust-rangebox { width: 100%; }
+	.ust-drill-back { min-height: 44px; padding: 10px 0; }
 	.ust-search { flex-basis: 100%; }
 }
 
