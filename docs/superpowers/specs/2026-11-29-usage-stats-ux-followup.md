@@ -1,6 +1,7 @@
 # Usage stats UX follow-up — titles, remembered range, auto refresh, back navigation
 
-**Status:** Approved by user on 2026-11-29  
+**Status:** Approved by user on 2026-11-29
+
 **Scope:** `lib/index.mjs` / new title helper, `build/body.js`, `build/panel.css`, generated `lib/client.js`, tests and README. No release, push, profile, package or dependency changes.
 
 ## 1. Session names and copy interaction

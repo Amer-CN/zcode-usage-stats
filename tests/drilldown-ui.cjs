@@ -588,6 +588,45 @@ test("testFastMountRefreshLeavesNoBubbleOrPollTimer", async () => {
   assert.equal(h.requests("/api/usage-stats").length, 1, "面板空闲后没有周期请求");
 });
 
+test("testUnmountDuringRefreshPollCancelsTimerAcrossRepeatedOpenClose", async () => {
+  for (let cycle = 0; cycle < 3; cycle++) {
+    const h = createHarness();
+    let summaryCalls = 0;
+    h.setResponder((req) => {
+      if (req.path !== "/api/usage-stats") return null;
+      summaryCalls++;
+      if (summaryCalls === 1) return { status: 200, body: { ...h.summaryBody("gen-1"), refreshing: true } };
+      return { status: 200, body: { ...h.summaryBody("gen-2"), refreshing: false } };
+    });
+    await h.mount();
+    assert.equal(h.pollTimers.filter((timer) => !timer.cancelled && timer.ms === 1200).length, 1, "刷新等待期间有一个轮询定时器");
+    const requestsBeforeUnmount = h.requests("/api/usage-stats").length;
+
+    h.unmount();
+    assert.equal(h.unmounted, true, "面板已卸载");
+    assert.equal(h.pollTimers.filter((timer) => !timer.cancelled && timer.ms === 1200).length, 0, "卸载立即取消活跃轮询");
+    await h.advanceTime(1200);
+    assert.equal(h.requests("/api/usage-stats").length, requestsBeforeUnmount, "卸载后不再发起轮询请求");
+    assert.equal(h.postUnmountStateUpdates, 0, "卸载后没有状态更新");
+    assert.equal(h.pollTimers.filter((timer) => !timer.cancelled).length, 0, "重复开关面板不积累轮询定时器");
+  }
+});
+
+test("testUnmountBeforeRefreshResponseSuppressesStateAndPollTimer", async () => {
+  const h = createHarness();
+  const response = deferredResponse();
+  h.setResponder((req) => req.path === "/api/usage-stats" ? response.promise : null);
+  await h.mount();
+  assert.equal(h.inflight, 1, "挂载刷新请求尚未完成");
+
+  h.unmount();
+  response.resolve({ status: 200, body: { ...h.summaryBody("gen-1"), refreshing: true } });
+  await h.flush();
+  assert.equal(h.postUnmountStateUpdates, 0, "迟到的刷新响应不更新已卸载视图");
+  assert.equal(h.pollTimers.filter((timer) => !timer.cancelled && timer.ms === 1200).length, 0, "迟到的 refreshing 响应不安排新轮询");
+  assert.equal(h.requests("/api/usage-stats").length, 1, "卸载后不继续刷新");
+});
+
 test("testFirstInstallPendingKeepsSkeletonAndProgressWithoutOldDataBubble", async () => {
   const h = createHarness();
   let summaryCalls = 0;

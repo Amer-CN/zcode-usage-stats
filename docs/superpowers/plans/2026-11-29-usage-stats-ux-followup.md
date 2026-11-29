@@ -54,7 +54,7 @@ Create `tests/session-title-core.cjs` with a temporary DSH home. Assert:
 
 - [ ] **Step 2: Run the test and verify it fails**
 
-Run: `node tests/session-title-core.cjs`  
+Run: `node tests/session-title-core.cjs`
 Expected: FAIL because `lib/session-title-core.mjs` does not exist.
 
 - [ ] **Step 3: Implement `lib/session-title-core.mjs`**
@@ -69,7 +69,7 @@ Implement `readSessionTitles(root, ids)`:
 
 - [ ] **Step 4: Run the title test and verify it passes**
 
-Run: `node tests/session-title-core.cjs`  
+Run: `node tests/session-title-core.cjs`
 Expected: PASS.
 
 - [ ] **Step 5: Write failing host-route test**
@@ -78,7 +78,7 @@ In `tests/host-scan.cjs`, create title cache files under the existing temporary 
 
 - [ ] **Step 6: Run host test and verify it fails**
 
-Run: `node tests/host-scan.cjs`  
+Run: `node tests/host-scan.cjs`
 Expected: FAIL because the route does not return `titles`.
 
 - [ ] **Step 7: Enrich the session route in `lib/index.mjs`**
@@ -87,7 +87,7 @@ Import `readSessionTitles`; after `sessionPage()`, call it with `dshHome()` and 
 
 - [ ] **Step 8: Run host and title tests and verify they pass**
 
-Run: `node tests/session-title-core.cjs && node tests/host-scan.cjs`  
+Run: `node tests/session-title-core.cjs && node tests/host-scan.cjs`
 Expected: both PASS.
 
 - [ ] **Step 9: Commit**
@@ -131,7 +131,7 @@ In `tests/drilldown-ui.cjs`, assert:
 
 - [ ] **Step 3: Run UI tests and verify they fail**
 
-Run: `node tests/drilldown-ui.cjs`  
+Run: `node tests/drilldown-ui.cjs`
 Expected: FAIL because title tooltip/copy UI is missing.
 
 - [ ] **Step 4: Implement title mapping and `SessionName` in `build/body.js`**
@@ -148,7 +148,7 @@ Use existing surface/border/ink tokens, 12 px radius, max-width 320 px, `overflo
 
 - [ ] **Step 6: Assemble and run UI tests**
 
-Run: `node build/assemble.cjs && node tests/drilldown-ui.cjs`  
+Run: `node build/assemble.cjs && node tests/drilldown-ui.cjs`
 Expected: PASS.
 
 - [ ] **Step 7: Commit source and generated artifact**
@@ -187,7 +187,7 @@ Assert:
 
 - [ ] **Step 3: Run tests and verify they fail**
 
-Run: `node tests/drilldown-ui.cjs`  
+Run: `node tests/drilldown-ui.cjs`
 Expected: FAIL because current default is last30 and no persistence exists.
 
 - [ ] **Step 4: Implement validated range persistence in `build/body.js`**
@@ -196,7 +196,7 @@ Add `RANGE_STORAGE_KEY`, `readStoredRange`, `storeRange`, safe date validation, 
 
 - [ ] **Step 5: Assemble and run tests**
 
-Run: `node build/assemble.cjs && node tests/drilldown-ui.cjs`  
+Run: `node build/assemble.cjs && node tests/drilldown-ui.cjs`
 Expected: PASS.
 
 - [ ] **Step 6: Commit**
@@ -237,7 +237,7 @@ Assert:
 
 - [ ] **Step 3: Run tests and verify they fail**
 
-Run: `node tests/drilldown-ui.cjs`  
+Run: `node tests/drilldown-ui.cjs`
 Expected: FAIL because mount uses `load(false)` and no bubble exists.
 
 - [ ] **Step 4: Refactor `load` in `build/body.js`**
@@ -254,7 +254,7 @@ Render fixed bottom-right status bubble with spinner, two-line copy, pointer-eve
 
 - [ ] **Step 6: Assemble and run tests**
 
-Run: `node build/assemble.cjs && node tests/drilldown-ui.cjs`  
+Run: `node build/assemble.cjs && node tests/drilldown-ui.cjs`
 Expected: PASS.
 
 - [ ] **Step 7: Commit**
@@ -288,7 +288,7 @@ Add a CSS contract assertion that `.ust-drill-back` has transparent background, 
 
 - [ ] **Step 2: Run test and verify it fails**
 
-Run: `node tests/drilldown-ui.cjs`  
+Run: `node tests/drilldown-ui.cjs`
 Expected: FAIL because current control uses ghost button classes and later CSS adds a border.
 
 - [ ] **Step 3: Implement the text-link back control**
@@ -297,7 +297,7 @@ Replace the text arrow with the existing `icon()` helper, remove generic button 
 
 - [ ] **Step 4: Assemble and run tests**
 
-Run: `node build/assemble.cjs && node tests/drilldown-ui.cjs`  
+Run: `node build/assemble.cjs && node tests/drilldown-ui.cjs`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**

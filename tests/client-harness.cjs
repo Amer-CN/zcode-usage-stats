@@ -162,6 +162,8 @@ class Renderer {
     this.current = null;
     this.pending = [];
     this.dirty = false;
+    this.unmounted = false;
+    this.postUnmountStateUpdates = 0;
     this.react = this.makeReact();
   }
 
@@ -176,6 +178,10 @@ class Renderer {
         if (slots.length <= i) slots[i] = { value: typeof init === "function" ? init() : init };
         const slot = slots[i];
         const set = (next) => {
+          if (self.unmounted) {
+            self.postUnmountStateUpdates++;
+            return;
+          }
           const value = typeof next === "function" ? next(slot.value) : next;
           if (Object.is(value, slot.value)) return;
           slot.value = value;
@@ -278,6 +284,23 @@ class Renderer {
     }
     delete props.ref;
     return { host: node.type, props, children };
+  }
+
+  unmount() {
+    if (this.unmounted) return;
+    this.unmounted = true;
+    this.pending = [];
+    for (const store of this.stores.values()) {
+      for (const slot of store.effects) {
+        if (slot && slot.mounted && typeof slot.cleanup === "function") {
+          try { slot.cleanup(); } catch { /* 清理失败不影响测试推进 */ }
+        }
+      }
+    }
+    this.stores.clear();
+    this.activeStores.clear();
+    this.root = null;
+    this.nodeList = [];
   }
 
   cleanupUnmounted() {
@@ -537,6 +560,7 @@ function createHarness(options = {}) {
       body: { appendChild() {}, removeChild() {} },
     },
     fetch: fetchImpl,
+    AbortController,
     localStorage: storage,
     setTimeout: (fn, ms) => {
       // 轮询使用虚拟时钟：测试无需真等 1200ms，也不会在断言旧快照时偷偷推进到新一代。
@@ -602,6 +626,10 @@ function createHarness(options = {}) {
   }
 
   async function flush(maxPasses = 40) {
+    if (renderer.unmounted) {
+      await settle();
+      return self;
+    }
     for (let pass = 0; pass < maxPasses; pass++) {
       renderer.dirty = false;
       renderer.build(View);
@@ -691,6 +719,7 @@ function createHarness(options = {}) {
     resetResponder() { customResponder = null; respond = (req) => defaultResponder(req); return self; },
     setGeneration(generation) { state.generation = generation; return self; },
     async mount() { await flush(); return self; },
+    unmount() { renderer.unmount(); },
     async advanceTime(ms) {
       clock += Math.max(0, Number(ms) || 0);
       const due = pollTimers.filter((timer) => !timer.cancelled && timer.due <= clock).sort((a, b) => a.due - b.due);
@@ -762,6 +791,8 @@ function createHarness(options = {}) {
 
   Object.defineProperty(self, "root", { get: () => renderer.root });
   Object.defineProperty(self, "nodeList", { get: () => renderer.nodeList });
+  Object.defineProperty(self, "unmounted", { get: () => renderer.unmounted });
+  Object.defineProperty(self, "postUnmountStateUpdates", { get: () => renderer.postUnmountStateUpdates });
 
   return self;
 }

@@ -133,6 +133,7 @@ function loadPlugin() {
     requestAnimationFrame: (fn) => fn(),
     ResizeObserver: class { constructor(cb) { this.cb = cb; } observe() { this.cb(); } disconnect() {} },
     Math, Date, Number, String, Array, Object, Map, Set, JSON, console, isNaN, parseInt, parseFloat, Symbol, Boolean, Error,
+    AbortController,
   };
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
