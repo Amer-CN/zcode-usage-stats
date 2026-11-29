@@ -476,6 +476,124 @@ test("testSessionTitlesMergeAcrossPagesWithoutDuplicateRows", async () => {
   assert.deepEqual(h.nodesOfClass("ust-sess-label").map((n) => h.textOf(n)), ["标题 A", "标题 B"], "两页标题都合并到对应稳定 ID");
 });
 
+// ── Task 4：挂载自动刷新，旧快照先行，非阻塞状态气泡 ──────────
+test("testMountPublishesOldSnapshotThenPollsForNewGeneration", async () => {
+  const h = createHarness();
+  let summaryCalls = 0;
+  h.setResponder((req) => {
+    if (req.path !== "/api/usage-stats") return null;
+    summaryCalls++;
+    if (summaryCalls === 1) {
+      h.setGeneration("gen-2");
+      return { status: 200, body: { ...h.summaryBody("gen-1"), refreshing: true } };
+    }
+    const body = h.summaryBody("gen-2");
+    body.summary.totalTokens += 1;
+    return { status: 200, body: { ...body, refreshing: false } };
+  });
+  await h.mount();
+
+  const summaries = h.requests("/api/usage-stats");
+  assert.equal(summaries.length, 1, "挂载先发出一次强制刷新");
+  assert.equal(summaries[0].url, "/api/usage-stats?refresh=1");
+  const totalMetric = h.nodesOfClass("ust-metric").find((node) => h.textOf(node).includes("累计 Token"));
+  assert.equal(h.textOf(h.findIn(totalMetric, (node) => h.hasClass(node, "ust-metric-sub"))), "21,600", "等待期间立即显示旧快照");
+  const bubble = h.findByClass("ust-refresh-bubble");
+  assert.ok(bubble, "旧快照等待新代次时显示状态气泡");
+  assert.equal(bubble.props.role, "status");
+  assert.ok(h.textOf(bubble).includes("正在获取最新统计数据…"));
+  assert.ok(h.textOf(bubble).includes("当前显示上次结果"));
+  assert.ok(h.findIn(bubble, (node) => h.hasClass(node, "ust-refresh-spinner")), "气泡带加载指示");
+  assert.equal(h.pollTimers.filter((timer) => !timer.cancelled && timer.ms === 1200).length, 1, "等待下一次轮询");
+
+  await h.advanceTime(1200);
+  const polls = h.requests("/api/usage-stats");
+  assert.equal(polls.length, 2, "1200ms 后继续轮询");
+  assert.equal(polls[1].url, "/api/usage-stats", "后续轮询不带 refresh=1");
+  assert.equal(polls[1].params.has("refresh"), false);
+  const refreshedTotalMetric = h.nodesOfClass("ust-metric").find((node) => h.textOf(node).includes("累计 Token"));
+  assert.equal(h.textOf(h.findIn(refreshedTotalMetric, (node) => h.hasClass(node, "ust-metric-sub"))), "21,601", "新代次替换旧快照");
+  assert.equal(h.findByClass("ust-refresh-bubble"), null, "新快照到达后移除气泡");
+  assert.equal(h.pollTimers.filter((timer) => !timer.cancelled).length, 0, "完成后没有残留轮询定时器");
+});
+
+test("testFastMountRefreshLeavesNoBubbleOrPollTimer", async () => {
+  const h = createHarness();
+  await h.mount();
+  assert.equal(h.requests("/api/usage-stats")[0].url, "/api/usage-stats?refresh=1");
+  assert.equal(h.findByClass("ust-refresh-bubble"), null, "快速响应不遗留气泡");
+  assert.equal(h.pollTimers.filter((timer) => !timer.cancelled).length, 0, "快速响应不启动轮询");
+  await h.advanceTime(5000);
+  assert.equal(h.requests("/api/usage-stats").length, 1, "面板空闲后没有周期请求");
+});
+
+test("testFirstInstallPendingKeepsSkeletonAndProgressWithoutOldDataBubble", async () => {
+  const h = createHarness();
+  let summaryCalls = 0;
+  h.setResponder((req) => {
+    if (req.path !== "/api/usage-stats") return null;
+    summaryCalls++;
+    if (summaryCalls === 1) {
+      return { status: 200, body: { ok: false, pending: true, progress: { done: 2, total: 5 } } };
+    }
+    return { status: 200, body: h.summaryBody("gen-1") };
+  });
+  await h.mount();
+  assert.equal(h.nodesOfClass("ust-skeleton").length, 2, "首次安装保留骨架");
+  assert.ok(h.text().includes("正在扫描会话 2/5"), "首次安装显示扫描进度");
+  assert.equal(h.findByClass("ust-refresh-bubble"), null, "没有旧快照时不显示旧数据气泡");
+
+  await h.advanceTime(1200);
+  assert.equal(h.nodesOfClass("ust-skeleton").length, 0, "快照发布后离开骨架");
+  assert.equal(h.findByClass("ust-refresh-bubble"), null, "首次快照不需要旧数据气泡");
+  assert.equal(h.requests("/api/usage-stats")[1].url, "/api/usage-stats");
+});
+
+test("testAutomaticGenerationChangeResetsSessionDrilldownToFirstPage", async () => {
+  const h = await boot();
+  await openAlphaSessions(h);
+  await h.click("加载更多");
+  assert.equal(h.detailRequests("sessions")[1].params.get("offset"), "50", "先翻到旧代次第二页");
+  const sessionsBefore = h.detailRequests("sessions").length;
+  const freshRow = { id: "sess-auto-g2", label: "自动刷新后的会话", last: 0, total: 10, input: 10, output: 0, cacheRead: 0, cacheWrite: 0, projectKey: paths.ALPHA };
+  let summaryCalls = 0;
+  h.setGeneration("gen-2");
+  h.setResponder((req) => {
+    if (req.path === "/api/usage-stats") {
+      summaryCalls++;
+      if (summaryCalls === 1) return { status: 200, body: { ...h.summaryBody("gen-1"), refreshing: true } };
+      return { status: 200, body: { ...h.summaryBody("gen-2"), refreshing: false } };
+    }
+    if (req.path === "/api/usage-stats/detail/sessions" && req.params.get("generation") === "gen-2") {
+      return { status: 200, body: { ok: true, generation: "gen-2", sessions: [freshRow], nextOffset: null, titles: {} } };
+    }
+    return null;
+  });
+  await h.click("刷新");
+  assert.equal(h.detailRequests("sessions").length, sessionsBefore, "新代次未发布前保留旧明细");
+  assert.ok(h.findByClass("ust-refresh-bubble"), "手动刷新等待新代次时也显示气泡");
+
+  await h.advanceTime(1200);
+  const afterRefresh = h.detailRequests("sessions").slice(sessionsBefore);
+  assert.equal(afterRefresh.length, 1, "新代次只重取一次会话明细");
+  assert.equal(afterRefresh[0].params.get("offset"), "0", "自动换代次后回到第一页");
+  assert.equal(afterRefresh[0].params.get("generation"), "gen-2");
+  assert.deepEqual(h.nodesOfClass("ust-sess-label").map((node) => h.textOf(node)), ["自动刷新后的会话"], "旧代次所有分页行已清除");
+  assert.equal(h.findByClass("ust-refresh-bubble"), null);
+});
+
+test("testRefreshBubbleStyleIsFixedNonBlockingAndReducedMotionSafe", () => {
+  const css = fs.readFileSync(path.join(__dirname, "..", "build", "panel.css"), "utf8");
+  const rule = /\.ust-refresh-bubble\s*\{([^}]*)\}/.exec(css);
+  assert.ok(rule, "存在刷新气泡样式");
+  assert.ok(/position\s*:\s*fixed/.test(rule[1]), "气泡固定定位");
+  assert.ok(/right\s*:/.test(rule[1]) && /bottom\s*:/.test(rule[1]), "气泡位于右下角");
+  assert.ok(/pointer-events\s*:\s*none/.test(rule[1]), "气泡不拦截指针");
+  assert.ok(/max-width\s*:/.test(rule[1]), "窄屏有最大宽度约束");
+  assert.ok(/var\(--surface\)/.test(rule[1]) && /var\(--ink\)/.test(rule[1]), "气泡使用明暗主题令牌");
+  assert.ok(/prefers-reduced-motion:\s*reduce[^{]*\{\s*\.ust-refresh-spinner\s*\{\s*animation:\s*none/.test(css), "减少动态效果时停止 spinner");
+});
+
 // ── 6. 409：重载 summary 一次 + 重试一次；再 409 就报错 ──────
 test("testStaleGenerationReloadsSummaryAndRetriesOnce", async () => {
   // 6a. 第一次 detail 409 → 重载 summary（gen-2）→ 重试成功
@@ -724,7 +842,8 @@ test("testManualRefreshRefetchesDetailWithNewGeneration", async () => {
   await h.click("刷新");
 
   const refreshes = h.requests("/api/usage-stats").filter((r) => r.params.get("refresh") === "1");
-  assert.equal(refreshes.length, 1, "刷新请求带 refresh=1");
+  assert.equal(refreshes.length, 2, "挂载和手动刷新各发一次 refresh=1");
+  assert.equal(refreshes[1].url, "/api/usage-stats?refresh=1", "手动刷新仍使用强制刷新参数");
   const reqs = h.detailRequests("projects");
   assert.equal(reqs.length, 2, "刷新后明细按新代次重取");
   assert.equal(reqs[1].params.get("generation"), "gen-2");

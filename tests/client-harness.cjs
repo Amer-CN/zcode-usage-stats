@@ -382,6 +382,8 @@ function createHarness(options = {}) {
   const fetches = [];
   const copiedText = [];
   const scheduledTimers = [];
+  const pollTimers = [];
+  let clock = 0;
   let inflight = 0;
   let customResponder = null;
   let selectedText = "";
@@ -406,6 +408,7 @@ function createHarness(options = {}) {
     fetches,
     copiedText,
     scheduledTimers,
+    pollTimers,
     storage,
     get inflight() { return inflight; },
     panelWidth: options.panelWidth || 844,
@@ -536,11 +539,22 @@ function createHarness(options = {}) {
     fetch: fetchImpl,
     localStorage: storage,
     setTimeout: (fn, ms) => {
+      // 轮询使用虚拟时钟：测试无需真等 1200ms，也不会在断言旧快照时偷偷推进到新一代。
+      if (ms === 1200) {
+        const timer = { id: pollTimers.length + 1, ms, fn, due: clock + ms, cancelled: false };
+        pollTimers.push(timer);
+        scheduledTimers.push(timer);
+        return timer.id;
+      }
       const id = setTimeout(fn, ms);
       scheduledTimers.push({ id, ms });
       return id;
     },
-    clearTimeout: (id) => clearTimeout(id),
+    clearTimeout: (id) => {
+      const timer = pollTimers.find((item) => item.id === id);
+      if (timer) { timer.cancelled = true; return; }
+      clearTimeout(id);
+    },
     requestAnimationFrame: (fn) => fn(),
     ResizeObserver: class { constructor(cb) { this.cb = cb; } observe() { this.cb(); } disconnect() {} },
     navigator: {
@@ -677,6 +691,17 @@ function createHarness(options = {}) {
     resetResponder() { customResponder = null; respond = (req) => defaultResponder(req); return self; },
     setGeneration(generation) { state.generation = generation; return self; },
     async mount() { await flush(); return self; },
+    async advanceTime(ms) {
+      clock += Math.max(0, Number(ms) || 0);
+      const due = pollTimers.filter((timer) => !timer.cancelled && timer.due <= clock).sort((a, b) => a.due - b.due);
+      for (const timer of due) {
+        if (timer.cancelled || timer.due > clock) continue;
+        timer.cancelled = true;
+        timer.fn();
+      }
+      await flush();
+      return self;
+    },
     flush,
     async click(target) {
       const node = resolveClickable(target);

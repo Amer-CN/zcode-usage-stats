@@ -1144,6 +1144,15 @@ window.__ModuleLoader__.load({
 			);
 		}
 
+		// ---------- 自动刷新状态：旧快照可见，但不遮挡任何交互 ----------
+		function RefreshBubble() {
+			return element("div", { className: "ust-refresh-bubble", role: "status" },
+				element("span", { className: "ust-refresh-spinner", "aria-hidden": "true" }),
+				element("div", { className: "ust-refresh-copy" },
+					element("div", { className: "ust-refresh-title" }, "正在获取最新统计数据…"),
+					element("div", { className: "ust-refresh-sub" }, "当前显示上次结果")));
+		}
+
 		// ---------- 主视图 ----------
 		function UsageStatsView() {
 			const [data, setData] = react.useState(null);
@@ -1166,9 +1175,24 @@ window.__ModuleLoader__.load({
 			const sessionsSigRef = react.useRef(null);
 			const projectsGenRef = react.useRef(null);
 			const sessionsGenRef = react.useRef(null);
+			const publishedGenerationRef = react.useRef(null);
+			const detailReloadDepthRef = react.useRef(0);
 			// 整页宽度实测：≥900px 时趋势图与模型环图左右并排（窄窗口上下堆叠）
 			const [pageRef, pageW] = useMeasure();
 			const version = useVersionInfo();
+
+			// 新快照发布时同步作废两层明细签名与分页，确保下一轮 effect 不会混用旧代次。
+			const invalidateDetails = react.useCallback((refetch = true) => {
+				projectsSigRef.current = null;
+				sessionsSigRef.current = null;
+				projectsGenRef.current = null;
+				sessionsGenRef.current = null;
+				setProjectsState(emptyProjects());
+				setSessionsState(emptySessions());
+				setDetail((d) => (d.level === "sessions" ? { ...d, offset: 0, expandedSessionId: null } : d));
+				// 409 的当前 effect 自己会重试；再推一次 refreshSeq 会额外多发一次请求。
+				if (refetch) setRefreshSeq((n) => n + 1);
+			}, []);
 
 			// 返回解析后的 JSON：detail 命中 409 时要读重载 summary 的新 generation
 			const load = react.useCallback(async (force) => {
@@ -1180,28 +1204,34 @@ window.__ModuleLoader__.load({
 						const res = await fetch(path, { credentials: "same-origin" });
 						if (!res.ok) throw new Error("HTTP " + res.status);
 						json = await res.json();
+						if (!json || (json.ok === false && json.pending !== true)) throw new Error((json && json.error) || "响应异常");
+						// SWR：refreshing 也先发布手里的旧快照；气泡负责说明数据尚未更新。
+						if (json.pending !== true) {
+							const generation = typeof json.generation === "string" ? json.generation : "";
+							if (publishedGenerationRef.current !== null && publishedGenerationRef.current !== generation) invalidateDetails(detailReloadDepthRef.current === 0);
+							publishedGenerationRef.current = generation;
+							setData(json);
+							setProgress(null);
+							setError(null);
+						}
 						// 服务端首次扫描/强制刷新改成「先回 pending + 进度」，这里轮询等结果，
 						// 首屏不再干等整轮扫描（冷扫描 20s+ 时尤其明显）
-						const waiting = json && (json.pending === true || (force && json.refreshing === true));
+						const waiting = json.pending === true || (force && json.refreshing === true);
 						if (!waiting) break;
 						if (json.progress && json.progress.total) setProgress(json.progress);
 						if (attempt > 400) throw new Error("扫描耗时过长，请稍后点刷新重试");
 						await new Promise((resolve) => setTimeout(resolve, 1200));
 						path = "/api/usage-stats";
 					}
-					if (!json || json.ok === false) throw new Error((json && json.error) || "响应异常");
-					setData(json);
-					setProgress(null);
-					setError(null);
 				} catch (e) {
 					setError(String((e && e.message) || e));
 					json = null;
 				}
 				setLoading(false);
 				return json;
-			}, []);
+			}, [invalidateDetails]);
 
-			react.useEffect(() => { load(false); }, [load]);
+			react.useEffect(() => { load(true); }, [load]);
 
 			const days = (data && data.days) || [];
 			const hasData = days.length > 0;
@@ -1230,7 +1260,10 @@ window.__ModuleLoader__.load({
 					+ (params.offset !== undefined ? "&offset=" + encodeURIComponent(String(params.offset)) : "");
 				let res = await fetch(makeUrl(generation), { credentials: "same-origin" });
 				if (res.status === 409) {
-					const fresh = await load(false);
+					detailReloadDepthRef.current += 1;
+					let fresh;
+					try { fresh = await load(false); }
+					finally { detailReloadDepthRef.current -= 1; }
 					const next = fresh && typeof fresh.generation === "string" ? fresh.generation : "";
 					if (!next) throw new Error("数据已过期，请点刷新后重试");
 					res = await fetch(makeUrl(next), { credentials: "same-origin" });
@@ -1395,19 +1428,13 @@ window.__ModuleLoader__.load({
 				}
 				setDetailSeq((n) => n + 1);
 			};
-			// 手动刷新 = 新快照：等 summary 真的换成新一代，再把两层缓存与分页一起归零，
-			// 让新代次从第一页重取（绝不把新页拼到旧行上）
+			// 手动刷新即使仍发布同一代次，也重取当前明细；真正换代时由 load 同步作废缓存。
 			const refreshAll = () => {
-				projectsSigRef.current = null;
-				sessionsSigRef.current = null;
+				const before = publishedGenerationRef.current;
 				load(true).then((json) => {
 					if (!json) return;
-					projectsGenRef.current = null;
-					sessionsGenRef.current = null;
-					setProjectsState(emptyProjects());
-					setSessionsState(emptySessions());
-					setDetail((d) => (d.level === "sessions" ? { ...d, offset: 0, expandedSessionId: null } : d));
-					setRefreshSeq((n) => n + 1);
+					const after = typeof json.generation === "string" ? json.generation : "";
+					if (before === after) invalidateDetails();
 				});
 			};
 
@@ -1446,6 +1473,7 @@ window.__ModuleLoader__.load({
 				: (projectsState.rows.find((row) => row.key === detail.projectKey) || null);
 
 			return element("div", { className: "ust-root ust-page", ref: pageRef },
+				loading && data ? element(RefreshBubble) : null,
 				element("div", { className: "ust-header ust-hero" },
 					element("div", { className: "ust-hero-copy" },
 						element("h1", { className: "ust-page-title" }, "使用统计"),
