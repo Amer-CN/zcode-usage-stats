@@ -198,6 +198,29 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   assert.ok(first.generation.length > 0, "summary 带 generation");
   assert.equal(first.schemaVersion, 4, "summary schemaVersion 升到 4");
 
+  // ---- Task 1: 会话页批量带出 DSH 生成标题，行数据/分页/总额不变 ----
+  const titleParams = {
+    generation: first.generation, model: "model-a", from: DAY, to: DAY, project: core.normalizeProjectKey("x"),
+  };
+  const sessionsBeforeTitle = await call(main.routes, "/api/usage-stats/detail/sessions", titleParams);
+  assert.equal(sessionsBeforeTitle.status, 200);
+  assert.deepEqual(sessionsBeforeTitle.json.sessions.map((row) => row.id), ["session-aaa"]);
+  const titleDir = path.join(HOME, "storages", "session_projcache", "sessions");
+  fs.mkdirSync(titleDir, { recursive: true });
+  fs.writeFileSync(path.join(titleDir, "session-aaa.json"), JSON.stringify({
+    rows: {
+      title: { val: "修复连接池泄漏" },
+      titleInput: { val: { first: { text: "ignored first message" } } },
+    },
+  }));
+  const sessionsWithTitle = await call(main.routes, "/api/usage-stats/detail/sessions", titleParams);
+  assert.equal(sessionsWithTitle.status, 200);
+  assert.equal(sessionsWithTitle.json.titles["session-aaa"], "修复连接池泄漏", "会话页返回 DSH 生成标题");
+  assert.deepEqual(sessionsWithTitle.json.sessions, sessionsBeforeTitle.json.sessions, "标题 enrichment 不改会话行形状");
+  assert.equal(sessionsWithTitle.json.nextOffset, sessionsBeforeTitle.json.nextOffset, "标题 enrichment 不改分页");
+  assert.equal((await query(main.routes)).grandTotal, first.grandTotal, "标题 enrichment 不改用量总额");
+  console.log("  ok  testSessionPageIncludesDshTitles：标题批量 enrichment 且用量数据不变");
+
   // 第二次：未变化 → 全部复用
   const second = await query(main.routes, "?refresh=1");
   assert.deepEqual(totalsOf(second), totalsOf(first));
@@ -863,7 +886,9 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
       ["session-d2", "session-d3"]);
     assert.deepEqual((await sessionsFor({ project: P1_KEY, offset: -1 })).sessions.map((row) => row.id),
       ["session-d1", "session-d2", "session-d3"], "负数按 0");
-    assert.deepEqual((await sessionsFor({ project: P1_KEY, offset: 3 })), { ok: true, generation: gen, sessions: [], nextOffset: null });
+    assert.deepEqual((await sessionsFor({ project: P1_KEY, offset: 3 })), {
+      ok: true, generation: gen, sessions: [], nextOffset: null, titles: {},
+    });
     assert.deepEqual((await sessionsFor({ project: P1_KEY, offset: 99 })).sessions, []);
     assert.deepEqual((await sessionsFor({ project: P1_KEY, offset: "abc" })).sessions.length, 3, "非法 offset 按 0");
 
