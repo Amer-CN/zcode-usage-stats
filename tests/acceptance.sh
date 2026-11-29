@@ -46,6 +46,7 @@ if grep -q 'class="ust-update"' tests/preview-dark-410.html; then chk 1 "已是�
 echo "=== 8. 纯函数口径与下钻交互 ==="
 node tests/usage-core.cjs >/dev/null 2>&1; chk $? "纯函数 usage-core（解析 / 账本 / 迁移 / 分页）"
 node tests/drilldown-ui.cjs >/dev/null 2>&1; chk $? "模型 → 项目 → 会话 下钻交互"
+node tests/session-title-core.cjs >/dev/null 2>&1; chk $? "宿主会话标题提取 / 回退 / 安全路径 / 去重 / 容错"
 
 # 收尾：把预览恢复成默认（有新版本）状态，避免验收跑完留下 NO_UPDATE 的产物
 W=410 node tests/harness.cjs >/dev/null 2>&1
