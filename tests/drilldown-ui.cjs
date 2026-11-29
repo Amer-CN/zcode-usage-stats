@@ -39,6 +39,12 @@ function projectAria(h, key) {
   return "查看项目 " + ((row && (row.cwd || row.label)) || key);
 }
 
+async function openAlphaSessions(h) {
+  await h.click("选择模型 model-a");
+  await h.click(projectAria(h, paths.ALPHA));
+  return h;
+}
+
 function activeTabs(h) {
   return h.findAll((n) => h.hasClass(n, "ust-tab") && h.hasClass(n, "active")).map((n) => h.textOf(n));
 }
@@ -239,6 +245,151 @@ test("testCacheHitShowsDashWhenPromptTokensAreZero", async () => {
   assert.equal(h.textOf(value), "—", "提示词 token 分母为 0 时显示未知");
 });
 
+// ── Task 2：DSH 标题、ID 复制与独立明细展开 ──────────────────
+test("testSessionNamePrefersDshTitleAndFallsBackToLabelOrId", async () => {
+  const h = await boot();
+  await openAlphaSessions(h);
+
+  const titled = h.findByAria("复制会话 ID sess-2");
+  assert.ok(titled, "有标题的会话名称是显式复制按钮");
+  assert.equal(titled.host, "button", "会话名称使用真实 button");
+  assert.equal(h.textOf(titled), "重构明细接口：稳定会话标题", "优先显示 DSH 标题");
+  assert.equal(h.textOf(h.findByAria("复制会话 ID sess-1")), "sess-1", "没有标题与旧标签时回退到完整 ID");
+
+  await h.click("返回项目列表");
+  await h.click(projectAria(h, paths.BETA));
+  assert.equal(h.textOf(h.findByAria("复制会话 ID sess-b1")), "beta 会话", "兼容没有 titles 映射的旧会话标签");
+});
+
+test("testSessionNameTooltipOpensOnHoverAndFocusAndDismissesSafely", async () => {
+  const h = await boot();
+  await openAlphaSessions(h);
+  const action = "复制会话 ID sess-2";
+
+  await h.hover(action);
+  let tip = h.findByClass("ust-sess-tip");
+  assert.ok(tip, "悬停显示会话提示");
+  assert.equal(tip.props.role, "tooltip", "提示使用 tooltip 语义");
+  assert.ok(h.textOf(tip).includes("重构明细接口：稳定会话标题"), "提示包含标题");
+  assert.ok(h.textOf(tip).includes("sess-2"), "提示包含完整稳定 ID");
+  assert.equal(h.findByAria(action).props["aria-describedby"], tip.props.id, "按钮与提示通过 aria-describedby 关联");
+
+  await h.blur(action);
+  assert.equal(h.findByClass("ust-sess-tip"), null, "失焦隐藏提示");
+
+  await h.focus(action);
+  tip = h.findByClass("ust-sess-tip");
+  assert.ok(tip, "键盘聚焦显示提示");
+  await h.key(action, "Escape");
+  assert.equal(h.findByClass("ust-sess-tip"), null, "Escape 隐藏提示");
+
+  await h.hover(action);
+  h.findByAria(action).props.onMouseLeave({});
+  await h.flush();
+  assert.equal(h.findByClass("ust-sess-tip"), null, "鼠标离开隐藏提示");
+});
+
+test("testSessionNameCopiesExactIdShowsTimedStatusAndKeepsDetailsIndependent", async () => {
+  const h = await boot();
+  await openAlphaSessions(h);
+  const action = "复制会话 ID sess-2";
+
+  await h.hover(action);
+  await h.click(action);
+  assert.deepEqual(h.copiedText, ["sess-2"], "复制的是稳定 ID，而不是标题或旧标签");
+  assert.equal(h.findByClass("ust-sess-tip"), null, "复制成功后关闭提示");
+  const copied = h.findByClass("ust-sess-copied");
+  assert.ok(copied, "复制成功后显示行内状态");
+  assert.equal(copied.props.role, "status", "复制状态使用 status 语义");
+  assert.equal(h.textOf(copied), "已复制");
+
+  await h.click("展开会话 sess-1");
+  const buckets = h.nodesOfClass("ust-bucket");
+  assert.equal(buckets.length, 5, "复制名称不会妨碍另一行展开四桶与缓存命中");
+  const pairs = {};
+  for (const bucket of buckets) {
+    pairs[h.textOf(h.findIn(bucket, (n) => h.hasClass(n, "ust-bucket-lab")))] =
+      h.textOf(h.findIn(bucket, (n) => h.hasClass(n, "ust-bucket-val")));
+  }
+  assert.deepEqual(pairs, { 输入: "100", 输出: "20", 缓存读: "300", 缓存写: "40", 缓存命中: "68.18%" });
+  assert.deepEqual(h.copiedText, ["sess-2"], "展开明细不触发复制");
+
+  await new Promise((resolve) => setTimeout(resolve, 1650));
+  await h.flush();
+  assert.equal(h.findByClass("ust-sess-copied"), null, "复制状态在 1600 ms 后消失");
+});
+
+test("testSessionNameClipboardRejectionNeverShowsSuccess", async () => {
+  const h = createHarness({ clipboardError: new Error("clipboard denied") });
+  await h.mount();
+  await h.click("全部");
+  await openAlphaSessions(h);
+  const action = "复制会话 ID sess-2";
+
+  await h.hover(action);
+  await h.click(action);
+  assert.deepEqual(h.copiedText, [], "拒绝时没有记录成功写入");
+  assert.equal(h.findByClass("ust-sess-copied"), null, "拒绝时不显示已复制");
+  assert.ok(h.findByClass("ust-sess-tip"), "失败不伪装成成功，提示仍可继续查看");
+});
+
+test("testSessionNameUsesTextareaFallbackWhenClipboardApiIsUnavailable", async () => {
+  const h = createHarness({ clipboardAvailable: false, copyFallbackResult: true });
+  await h.mount();
+  await h.click("全部");
+  await openAlphaSessions(h);
+  const action = "复制会话 ID sess-2";
+
+  await h.hover(action);
+  await h.click(action);
+  assert.deepEqual(h.copiedText, ["sess-2"], "旧浏览器回退复制完整稳定 ID");
+  assert.equal(h.textOf(h.findByClass("ust-sess-copied")), "已复制", "回退成功后才显示状态");
+});
+
+test("testSessionNameTextareaFallbackFailureNeverShowsSuccess", async () => {
+  const h = createHarness({ clipboardAvailable: false, copyFallbackResult: false });
+  await h.mount();
+  await h.click("全部");
+  await openAlphaSessions(h);
+  const action = "复制会话 ID sess-2";
+
+  await h.hover(action);
+  await h.click(action);
+  assert.deepEqual(h.copiedText, [], "execCommand 失败时没有记录成功写入");
+  assert.equal(h.findByClass("ust-sess-copied"), null, "回退失败时不显示已复制");
+});
+
+test("testSessionTitlesMergeAcrossPagesWithoutDuplicateRows", async () => {
+  const h = createHarness();
+  const row = (id, label, total) => ({
+    id, label, last: 0, total, input: total, output: 0, cacheRead: 0, cacheWrite: 0, projectKey: paths.ALPHA,
+  });
+  const first = row("sess-title-a", "旧标签 A", 20);
+  const second = row("sess-title-b", "旧标签 B", 10);
+  h.setResponder((req) => {
+    if (req.path !== "/api/usage-stats/detail/sessions") return null;
+    const offset = Number(req.params.get("offset") || 0);
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        generation: "gen-1",
+        sessions: offset === 0 ? [first] : [first, second],
+        nextOffset: offset === 0 ? 1 : null,
+        titles: { "sess-title-a": "标题 A", "sess-title-b": "标题 B" },
+      },
+    };
+  });
+  await h.mount();
+  await h.click("全部");
+  await openAlphaSessions(h);
+  assert.equal(h.textOf(h.findByAria("复制会话 ID sess-title-a")), "标题 A");
+
+  await h.click("加载更多");
+  assert.equal(h.nodesOfClass("ust-sess").length, 2, "跨页重复行仍只渲染一次");
+  assert.deepEqual(h.nodesOfClass("ust-sess-label").map((n) => h.textOf(n)), ["标题 A", "标题 B"], "两页标题都合并到对应稳定 ID");
+});
+
 // ── 6. 409：重载 summary 一次 + 重试一次；再 409 就报错 ──────
 test("testStaleGenerationReloadsSummaryAndRetriesOnce", async () => {
   // 6a. 第一次 detail 409 → 重载 summary（gen-2）→ 重试成功
@@ -372,7 +523,8 @@ test("testSessionsPaginationAppendsNextPage", async () => {
   assert.equal(pages[1].params.get("from"), first[0].params.get("from"));
   assert.equal(pages[1].params.get("to"), first[0].params.get("to"));
   assert.equal(pages[1].params.get("project"), paths.ALPHA);
-  assert.ok(h.text().indexOf("sess-f49") >= 0, "第二页的行被追加");
+  assert.ok(h.findByAria("复制会话 ID sess-f49"), "第二页的行被追加");
+  assert.equal(h.textOf(h.findByAria("复制会话 ID sess-f49")), "第二页会话标题", "第二页返回的 titles 映射到新追加行");
   assert.ok(h.text().indexOf("sess-1") >= 0, "第一页的行还在（追加而不是替换）");
   assert.equal(h.findByText("加载更多"), null, "没有下一页后不再显示加载更多");
 });

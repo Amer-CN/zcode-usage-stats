@@ -846,17 +846,107 @@ window.__ModuleLoader__.load({
 			return "";
 		}
 		function mergeSessionRows(prev, next) {
-			const seen = new Set();
+			const seen = new Map();
 			const out = [];
 			for (const row of (Array.isArray(prev) ? prev : []).concat(Array.isArray(next) ? next : [])) {
 				const key = sessionRowKeyOf(row);
 				if (key) {
-					if (seen.has(key)) continue;
-					seen.add(key);
+					if (seen.has(key)) {
+						const at = seen.get(key);
+						if (!out[at].title && row.title) out[at] = { ...out[at], title: row.title };
+						continue;
+					}
+					seen.set(key, out.length);
 				}
 				out.push(row);
 			}
 			return out;
+		}
+		function applySessionTitles(rows, titles) {
+			const map = titles && typeof titles === "object" ? titles : {};
+			return rows.map((row) => {
+				if (!row || typeof row !== "object") return row;
+				const title = map[row.id];
+				if (typeof title !== "string" || !title.trim()) return row;
+				return { ...row, title: title.trim() };
+			});
+		}
+		async function copyText(text) {
+			if (typeof text !== "string" || !text) return false;
+			try {
+				if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+					await navigator.clipboard.writeText(text);
+					return true;
+				}
+			} catch {
+				return false;
+			}
+			let area = null;
+			try {
+				if (typeof document === "undefined" || !document.body || typeof document.createElement !== "function") return false;
+				area = document.createElement("textarea");
+				area.value = text;
+				area.setAttribute("readonly", "");
+				area.setAttribute("aria-hidden", "true");
+				area.style.position = "fixed";
+				area.style.left = "-9999px";
+				area.style.top = "0";
+				area.style.opacity = "0";
+				document.body.appendChild(area);
+				area.select();
+				return typeof document.execCommand === "function" && document.execCommand("copy") === true;
+			} catch {
+				return false;
+			} finally {
+				if (area) { try { area.remove(); } catch { /* 清理失败不改变复制结果 */ } }
+			}
+		}
+		function SessionName({ row }) {
+			const [tipOpen, setTipOpen] = react.useState(false);
+			const [copied, setCopied] = react.useState(false);
+			const copyTimer = react.useRef(null);
+			const id = row && typeof row.id === "string" ? row.id : "";
+			const display = row.title || row.label || id || "未知会话";
+			const tipId = "ust-sess-tip-" + (sessionRowKeyOf(row) || "unknown").replace(/[^a-zA-Z0-9_-]/g, "-");
+			react.useEffect(() => () => {
+				if (copyTimer.current) clearTimeout(copyTimer.current);
+			}, []);
+			const copy = async () => {
+				if (copyTimer.current) clearTimeout(copyTimer.current);
+				copyTimer.current = null;
+				setCopied(false);
+				const ok = await copyText(id);
+				if (!ok) return;
+				setTipOpen(false);
+				setCopied(true);
+				copyTimer.current = setTimeout(() => {
+					copyTimer.current = null;
+					setCopied(false);
+				}, 1600);
+			};
+			return element("span", { className: "ust-sess-name" },
+				element("button", {
+					type: "button", className: "ust-sess-label",
+					"aria-label": "复制会话 ID " + (id || display),
+					"aria-describedby": tipOpen ? tipId : undefined,
+					onClick: copy,
+					onMouseEnter: () => setTipOpen(true),
+					onMouseLeave: () => setTipOpen(false),
+					onFocus: () => setTipOpen(true),
+					onBlur: () => setTipOpen(false),
+					onKeyDown: (e) => {
+						if (e && e.key === "Escape") {
+							e.preventDefault();
+							setTipOpen(false);
+						}
+					},
+				}, display),
+				element("span", { className: "ust-sess-copy-status" },
+					copied ? element("span", { className: "ust-sess-copied", role: "status" }, "已复制") : null),
+				tipOpen ? element("span", { className: "ust-sess-tip", id: tipId, role: "tooltip" },
+					element("span", { className: "ust-sess-tip-title" }, display),
+					element("span", { className: "ust-sess-tip-id" }, id || "未知 ID")) : null,
+			);
 		}
 
 		function Drilldown(props) {
@@ -894,7 +984,7 @@ window.__ModuleLoader__.load({
 					const expanded = p.expandedSessionId !== null && p.expandedSessionId !== undefined && p.expandedSessionId === sessionKey;
 					return element("li", { key: sessionKey, className: "ust-sess" },
 						element("div", { className: "ust-sess-row" },
-							element("span", { className: "ust-sess-label", title: display }, display),
+							element(SessionName, { row }),
 							element("span", { className: "ust-sess-total", title: fmtFull(row.total) + " tokens" }, fmtLarge(row.total) + " tokens"),
 							row.last > 0 ? element("span", { className: "ust-sess-last" }, "最近活动 " + fmtDateTime(row.last)) : null,
 							element("button", {
@@ -1189,7 +1279,7 @@ window.__ModuleLoader__.load({
 							projectsGenRef.current = null;
 							setProjectsState(emptyProjects());
 						}
-						const rows = Array.isArray(json.sessions) ? json.sessions : [];
+						const rows = applySessionTitles(Array.isArray(json.sessions) ? json.sessions : [], json.titles);
 						const nextOffset = typeof json.nextOffset === "number" ? json.nextOffset : null;
 						setSessionsState((s) => ({
 							loading: false, loadingMore: false,

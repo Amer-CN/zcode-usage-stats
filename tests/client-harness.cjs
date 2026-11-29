@@ -39,6 +39,10 @@ const UNAVAILABLE = "\u0000unavailable";
 const LEGACY = "\u0000legacy";
 const LEGACY_LABEL = "归属不可用（仅历史汇总）";
 const UNAVAILABLE_LABEL = "工作目录不可用";
+const SESSION_TITLES = {
+  "sess-2": "重构明细接口：稳定会话标题",
+  "sess-f49": "第二页会话标题",
+};
 
 function buildFixtures() {
   const models = ["model-a", "model-b", "model-c", "model-d", "model-e", "model-f", "model-g", "model-h"];
@@ -345,8 +349,10 @@ function createHarness(options = {}) {
   const fixtures = buildFixtures();
   const state = { generation: "gen-1" };
   const fetches = [];
+  const copiedText = [];
   let inflight = 0;
   let customResponder = null;
+  let selectedText = "";
   let renderer = null;
   let respond = null;
   let View = null;
@@ -356,6 +362,7 @@ function createHarness(options = {}) {
     data: fixtures,
     state,
     fetches,
+    copiedText,
     get inflight() { return inflight; },
     panelWidth: options.panelWidth || 844,
   };
@@ -414,11 +421,16 @@ function createHarness(options = {}) {
       .sort((a, b) => (b.total - a.total) || String(a.id).localeCompare(String(b.id)));
     const page = all.slice(offset, offset + 50);
     const nextOffset = offset + 50 < all.length ? offset + 50 : null;
+    const titles = {};
+    for (const row of page) {
+      if (SESSION_TITLES[row.id]) titles[row.id] = SESSION_TITLES[row.id];
+    }
     return {
       ok: true,
       generation: gen,
       sessions: page.map((row) => ({ ...row, projectKey: key })),
       nextOffset,
+      titles,
     };
   }
 
@@ -465,7 +477,15 @@ function createHarness(options = {}) {
       addEventListener() {}, removeEventListener() {},
     },
     document: {
-      createElement: () => ({ dataset: {}, remove() {}, setAttribute() {}, select() {} }),
+      createElement: () => ({
+        dataset: {}, style: {}, value: "", remove() {}, setAttribute() {},
+        select() { selectedText = this.value; },
+      }),
+      execCommand: (command) => {
+        if (command !== "copy" || options.copyFallbackResult === false) return false;
+        copiedText.push(selectedText);
+        return true;
+      },
       head: { appendChild() {} },
       body: { appendChild() {}, removeChild() {} },
     },
@@ -474,7 +494,16 @@ function createHarness(options = {}) {
     clearTimeout: (id) => clearTimeout(id),
     requestAnimationFrame: (fn) => fn(),
     ResizeObserver: class { constructor(cb) { this.cb = cb; } observe() { this.cb(); } disconnect() {} },
-    navigator: {},
+    navigator: {
+      clipboard: options.clipboardAvailable === false ? undefined : {
+        writeText: async (text) => {
+          if (options.clipboardError) {
+            throw options.clipboardError instanceof Error ? options.clipboardError : new Error(String(options.clipboardError));
+          }
+          copiedText.push(text);
+        },
+      },
+    },
     console,
   };
   sandbox.globalThis = sandbox;
@@ -592,6 +621,30 @@ function createHarness(options = {}) {
       if (!node) throw new Error("未找到可点击的「" + target + "」");
       if (typeof node.props.onClick !== "function") throw new Error("「" + target + "」没有 onClick");
       node.props.onClick({ preventDefault() {}, stopPropagation() {}, currentTarget: node, target: node });
+      await flush();
+      return self;
+    },
+    async hover(target) {
+      const node = resolveClickable(target);
+      if (!node) throw new Error("未找到可悬停的「" + target + "」");
+      if (typeof node.props.onMouseEnter !== "function") throw new Error("「" + target + "」没有 onMouseEnter");
+      node.props.onMouseEnter({ preventDefault() {}, stopPropagation() {}, currentTarget: node, target: node });
+      await flush();
+      return self;
+    },
+    async focus(target) {
+      const node = resolveClickable(target);
+      if (!node) throw new Error("未找到可聚焦的「" + target + "」");
+      if (typeof node.props.onFocus !== "function") throw new Error("「" + target + "」没有 onFocus");
+      node.props.onFocus({ preventDefault() {}, stopPropagation() {}, currentTarget: node, target: node });
+      await flush();
+      return self;
+    },
+    async blur(target) {
+      const node = resolveClickable(target);
+      if (!node) throw new Error("未找到可失焦的「" + target + "」");
+      if (typeof node.props.onBlur !== "function") throw new Error("「" + target + "」没有 onBlur");
+      node.props.onBlur({ preventDefault() {}, stopPropagation() {}, currentTarget: node, target: node });
       await flush();
       return self;
     },
