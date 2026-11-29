@@ -361,6 +361,21 @@ class Renderer {
 // ── 测试 harness ─────────────────────────────────────────────
 function clone(value) { return JSON.parse(JSON.stringify(value)); }
 
+class MemoryStorage {
+  constructor() {
+    this.values = new Map();
+  }
+  get length() { return this.values.size; }
+  key(index) { return [...this.values.keys()][index] ?? null; }
+  getItem(key) {
+    key = String(key);
+    return this.values.has(key) ? this.values.get(key) : null;
+  }
+  setItem(key, value) { this.values.set(String(key), String(value)); }
+  removeItem(key) { this.values.delete(String(key)); }
+  clear() { this.values.clear(); }
+}
+
 function createHarness(options = {}) {
   const fixtures = buildFixtures();
   const state = { generation: "gen-1" };
@@ -373,6 +388,16 @@ function createHarness(options = {}) {
   let renderer = null;
   let respond = null;
   let View = null;
+  const storage = new MemoryStorage();
+  if (options.storageError) {
+    const fail = () => {
+      throw options.storageError instanceof Error ? options.storageError : new Error(String(options.storageError));
+    };
+    storage.getItem = fail;
+    storage.setItem = fail;
+    storage.removeItem = fail;
+    storage.clear = fail;
+  }
 
   const self = {
     fixtures,
@@ -381,6 +406,7 @@ function createHarness(options = {}) {
     fetches,
     copiedText,
     scheduledTimers,
+    storage,
     get inflight() { return inflight; },
     panelWidth: options.panelWidth || 844,
   };
@@ -508,6 +534,7 @@ function createHarness(options = {}) {
       body: { appendChild() {}, removeChild() {} },
     },
     fetch: fetchImpl,
+    localStorage: storage,
     setTimeout: (fn, ms) => {
       const id = setTimeout(fn, ms);
       scheduledTimers.push({ id, ms });

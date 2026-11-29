@@ -48,7 +48,9 @@ async function openAlphaSessions(h) {
 }
 
 function activeTabs(h) {
-  return h.findAll((n) => h.hasClass(n, "ust-tab") && h.hasClass(n, "active")).map((n) => h.textOf(n));
+  const rangebox = h.findByClass("ust-rangebox");
+  return h.findAll((n) => h.hasClass(n, "ust-tab") && h.hasClass(n, "active") && h.findIn(rangebox, (child) => child === n))
+    .map((n) => h.textOf(n));
 }
 
 // ── 1. 精确模型 + 日期窗口 + 层级导航 ───────────────────────
@@ -560,6 +562,104 @@ test("testDateRangeChangeResetsDrilldown", async () => {
   // 再切预设 tab 同样关闭下钻
   await h.click("近 7 天");
   assert.equal(h.findByAria("搜索项目"), null, "切 tab 也关闭下钻");
+});
+
+// ── Task 3：记住并校验日期范围 ──────────────────────────────
+const RANGE_STORAGE_KEY = "zcode-usage-stats:range:v1";
+
+test("testEmptyStorageSelectsToday", async () => {
+  const h = createHarness();
+  await h.mount();
+  assert.deepEqual(activeTabs(h), ["今天"], "空存储默认选中今天");
+  assert.ok(h.text().includes("按小时的用量分布"), "今天按单日小时窗口渲染");
+  assert.ok(h.text().includes("00:00") && h.text().includes("23:00"), "单日窗口覆盖 24 小时");
+});
+
+test("testStoredYesterdayRestoresPresetAndWindow", async () => {
+  const h = createHarness();
+  h.storage.setItem(RANGE_STORAGE_KEY, JSON.stringify({ id: "yesterday" }));
+  await h.mount();
+  assert.deepEqual(activeTabs(h), ["昨天"], "恢复昨天 tab");
+  assert.ok(h.text().includes("按小时的用量分布"), "昨天按单日小时窗口渲染");
+  assert.ok(h.text().includes("00:00") && h.text().includes("23:00"), "单日窗口覆盖 24 小时");
+});
+
+test("testStoredCustomRangeRestoresTabInputsAndWindow", async () => {
+  const h = createHarness();
+  h.storage.setItem(RANGE_STORAGE_KEY, JSON.stringify({ id: "custom", from: "2026-11-20", to: "2026-11-21" }));
+  await h.mount();
+  assert.deepEqual(activeTabs(h), ["自定义"], "恢复自定义 tab");
+  assert.equal(h.findByAria("开始日期").props.value, "2026-11-20", "恢复开始日期");
+  assert.equal(h.findByAria("结束日期").props.value, "2026-11-21", "恢复结束日期");
+
+  await h.click("选择模型 model-a");
+  const req = h.detailRequests("projects")[0];
+  assert.equal(req.params.get("from"), "2026-11-20");
+  assert.equal(req.params.get("to"), "2026-11-21");
+});
+
+test("testMalformedStoredRangesFallBackToToday", async () => {
+  const cases = [
+    ["malformed JSON", "{"],
+    ["unknown id", JSON.stringify({ id: "last90" })],
+    ["reversed custom dates", JSON.stringify({ id: "custom", from: "2026-11-21", to: "2026-11-20" })],
+    ["impossible custom date", JSON.stringify({ id: "custom", from: "2026-02-30", to: "2026-11-21" })],
+    ["invalid date text", JSON.stringify({ id: "custom", from: "2026-11-20", to: "not-a-date" })],
+    ["missing custom endpoint", JSON.stringify({ id: "custom", from: "2026-11-20" })],
+    ["non-object JSON", "null"],
+  ];
+  for (const [label, stored] of cases) {
+    const h = createHarness();
+    h.storage.setItem(RANGE_STORAGE_KEY, stored);
+    await h.mount();
+    assert.deepEqual(activeTabs(h), ["今天"], label + " 回退到今天");
+  }
+});
+
+test("testStorageExceptionsDoNotPreventMountingOrChangingRanges", async () => {
+  const h = createHarness({ storageError: new Error("storage denied") });
+  await h.mount();
+  assert.deepEqual(activeTabs(h), ["今天"], "读取异常时仍可挂载并回退到今天");
+
+  await h.click("昨天");
+  assert.deepEqual(activeTabs(h), ["昨天"], "写入异常不阻止切换预设");
+
+  await h.click("自定义");
+  await h.type("开始日期", "2026-11-20");
+  await h.type("结束日期", "2026-11-21");
+  await h.click("应用");
+  assert.deepEqual(activeTabs(h), ["自定义"], "写入异常不阻止应用自定义范围");
+  await h.click("选择模型 model-a");
+  const req = h.detailRequests("projects")[0];
+  assert.equal(req.params.get("from"), "2026-11-20");
+  assert.equal(req.params.get("to"), "2026-11-21");
+});
+
+test("testChangingRangeWritesNewValue", async () => {
+  const h = createHarness();
+  await h.mount();
+  assert.equal(h.storage.getItem(RANGE_STORAGE_KEY), null, "挂载不写入默认值");
+
+  await h.click("昨天");
+  assert.equal(h.storage.getItem(RANGE_STORAGE_KEY), JSON.stringify({ id: "yesterday" }), "预设范围写入存储");
+
+  await h.click("自定义");
+  await h.type("开始日期", "2026-11-20");
+  await h.type("结束日期", "2026-11-21");
+  await h.click("应用");
+  assert.equal(h.storage.getItem(RANGE_STORAGE_KEY), JSON.stringify({ id: "custom", from: "2026-11-20", to: "2026-11-21" }), "自定义范围写入存储");
+});
+
+test("testInvalidCustomRangeCannotBeAppliedOrPersisted", async () => {
+  const h = createHarness();
+  await h.mount();
+  await h.click("自定义");
+  await h.type("开始日期", "2026-02-30");
+  await h.type("结束日期", "2026-11-21");
+  const apply = h.findByText("应用");
+  assert.equal(apply.props.disabled, true, "不存在的日期不能应用");
+  assert.deepEqual(activeTabs(h), ["今天"], "无效输入不改变当前范围");
+  assert.equal(h.storage.getItem(RANGE_STORAGE_KEY), null, "无效输入不写入存储");
 });
 
 // ── bonus：legacy / 工作目录不可用 老实呈现 ─────────────────

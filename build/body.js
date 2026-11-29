@@ -122,6 +122,7 @@ window.__ModuleLoader__.load({
 		const rnd = (i, k) => Math.abs(((i * 73856093) ^ (k * 19349663)) % 1000) / 1000;
 
 		// ---------- 时间范围 ----------
+		const RANGE_STORAGE_KEY = "zcode-usage-stats:range:v1";
 		const RANGES = [
 			{ id: "today", label: "今天", build: (now) => [rangeKeyOf(now.getFullYear(), now.getMonth() + 1, now.getDate())] },
 			{ id: "yesterday", label: "昨天", build: (now) => { const d = new Date(now); d.setDate(now.getDate() - 1); return [rangeKeyOf(d.getFullYear(), d.getMonth() + 1, d.getDate())]; } },
@@ -131,6 +132,40 @@ window.__ModuleLoader__.load({
 			{ id: "prevMonth", label: "上月", build: (now) => { const p = new Date(now.getFullYear(), now.getMonth() - 1, 1); const y = p.getFullYear(), m = p.getMonth() + 1; const last = new Date(y, m, 0).getDate(); const a = []; for (let i = 1; i <= last; i++) a.push(rangeKeyOf(y, m, i)); return a; } },
 			{ id: "all", label: "全部", build: () => [] },
 		];
+
+		function isValidDateKey(key) {
+			if (typeof key !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(key)) return false;
+			const [y, m, d] = key.split("-").map(Number);
+			const date = new Date(y, m - 1, d);
+			return !Number.isNaN(date.getTime()) && dateKey(date) === key;
+		}
+		function validateRange(range) {
+			const value = typeof range === "string" ? { id: range } : range;
+			if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+			if (value.id === "custom") {
+				if (!isValidDateKey(value.from) || !isValidDateKey(value.to) || value.from > value.to) return null;
+				return { id: "custom", from: value.from, to: value.to };
+			}
+			return RANGES.some((item) => item.id === value.id) ? { id: value.id } : null;
+		}
+		function readStoredRange() {
+			try {
+				if (typeof localStorage === "undefined") return { id: "today" };
+				const stored = localStorage.getItem(RANGE_STORAGE_KEY);
+				return stored ? (validateRange(JSON.parse(stored)) || { id: "today" }) : { id: "today" };
+			} catch {
+				return { id: "today" };
+			}
+		}
+		function storeRange(range) {
+			const value = validateRange(range);
+			if (!value) return;
+			try {
+				if (typeof localStorage !== "undefined") localStorage.setItem(RANGE_STORAGE_KEY, JSON.stringify(value));
+			} catch {
+				// 隐私模式 / 存储配额拒绝时静默降级：本次切换仍然有效。
+			}
+		}
 
 		function customKeys(from, to) {
 			const a = [];
@@ -1114,10 +1149,10 @@ window.__ModuleLoader__.load({
 			const [data, setData] = react.useState(null);
 			const [error, setError] = react.useState(null);
 			const [loading, setLoading] = react.useState(true);
-			const [range, setRange] = react.useState({ id: "last30" });
-			const [showCustom, setShowCustom] = react.useState(false);
-			const [from, setFrom] = react.useState("");
-			const [to, setTo] = react.useState("");
+			const [range, setRange] = react.useState(readStoredRange);
+			const [showCustom, setShowCustom] = react.useState(range.id === "custom");
+			const [from, setFrom] = react.useState(range.id === "custom" ? range.from : "");
+			const [to, setTo] = react.useState(range.id === "custom" ? range.to : "");
 			const [progress, setProgress] = react.useState(null);
 			// 下钻状态（契约）：level 决定用哪一层数据；搜索/展开只改本层，不动日期与模型
 			const [detail, setDetail] = react.useState(emptyDrill);
@@ -1310,11 +1345,14 @@ window.__ModuleLoader__.load({
 
 			// 换日期范围（含自定义应用）：下钻回到 models 并清掉选择/搜索，日期与模型不互相污染
 			const changeRange = (next) => {
+				const value = validateRange(next);
+				if (!value) return;
+				storeRange(value);
 				projectsSigRef.current = null;
 				sessionsSigRef.current = null;
 				projectsGenRef.current = null;
 				sessionsGenRef.current = null;
-				setRange(next);
+				setRange(value);
 				setShowCustom(false);
 				setDetail(emptyDrill());
 				setProjectsState(emptyProjects());
@@ -1399,7 +1437,9 @@ window.__ModuleLoader__.load({
 				? "占本窗口 " + Math.round((winTop.total / stats.total) * 100) + "%"
 				: "";
 			const avgPerActive = stats.activeDays > 0 ? stats.total / stats.activeDays : 0;
-			const invalid = !!(from && to && from > to);
+			const invalidDate = !!((from && !isValidDateKey(from)) || (to && !isValidDateKey(to)));
+			const reversed = !!(from && to && !invalidDate && from > to);
+			const invalid = invalidDate || reversed;
 			// 会话层用来判断 legacy 分组（只有汇总、没有会话身份）
 			const currentProject = detail.projectKey === null
 				? null
@@ -1430,7 +1470,8 @@ window.__ModuleLoader__.load({
 								element("span", { className: "ust-custom-sep" }, "至"),
 								element("input", { className: "ust-date", type: "date", value: to, min: from || undefined, "aria-label": "结束日期", onChange: (e) => setTo(e.target.value) }),
 							),
-							invalid ? element("div", { className: "ust-warn" }, "结束日期不能早于开始日期") : null,
+							invalidDate ? element("div", { className: "ust-warn" }, "请输入有效日期") : null,
+							reversed ? element("div", { className: "ust-warn" }, "结束日期不能早于开始日期") : null,
 							element("div", { className: "ust-custom-actions" },
 								element("button", { className: "ust-btn ust-btn--ghost", onClick: () => { setShowCustom(false); setFrom(""); setTo(""); } }, "取消"),
 								element("button", {
