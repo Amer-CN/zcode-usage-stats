@@ -158,6 +158,7 @@ class Renderer {
   constructor({ panelWidth }) {
     this.panelWidth = panelWidth;
     this.stores = new Map();
+    this.activeStores = new Set();
     this.current = null;
     this.pending = [];
     this.dirty = false;
@@ -245,6 +246,7 @@ class Renderer {
     if (typeof node.type === "function") {
       const key = at + "#" + (node.type.displayName || node.type.name || "anonymous");
       const store = this.storeAt(key);
+      this.activeStores.add(key);
       const prev = this.current;
       this.current = { store, idx: 0 };
       let rendered;
@@ -278,9 +280,23 @@ class Renderer {
     return { host: node.type, props, children };
   }
 
+  cleanupUnmounted() {
+    for (const [key, store] of this.stores) {
+      if (this.activeStores.has(key)) continue;
+      for (const slot of store.effects) {
+        if (slot && slot.mounted && typeof slot.cleanup === "function") {
+          try { slot.cleanup(); } catch { /* 清理失败不影响测试推进 */ }
+        }
+      }
+      this.stores.delete(key);
+    }
+  }
+
   build(View) {
     this.pending = [];
+    this.activeStores = new Set();
     const tree = this.renderNode(this.react.createElement(View, {}), "root");
+    this.cleanupUnmounted();
     this.root = tree;
     this.nodeList = [];
     this.collect(tree, this.nodeList);
@@ -350,6 +366,7 @@ function createHarness(options = {}) {
   const state = { generation: "gen-1" };
   const fetches = [];
   const copiedText = [];
+  const scheduledTimers = [];
   let inflight = 0;
   let customResponder = null;
   let selectedText = "";
@@ -363,6 +380,7 @@ function createHarness(options = {}) {
     state,
     fetches,
     copiedText,
+    scheduledTimers,
     get inflight() { return inflight; },
     panelWidth: options.panelWidth || 844,
   };
@@ -490,13 +508,22 @@ function createHarness(options = {}) {
       body: { appendChild() {}, removeChild() {} },
     },
     fetch: fetchImpl,
-    setTimeout: (fn, ms) => setTimeout(fn, ms),
+    setTimeout: (fn, ms) => {
+      const id = setTimeout(fn, ms);
+      scheduledTimers.push({ id, ms });
+      return id;
+    },
     clearTimeout: (id) => clearTimeout(id),
     requestAnimationFrame: (fn) => fn(),
     ResizeObserver: class { constructor(cb) { this.cb = cb; } observe() { this.cb(); } disconnect() {} },
     navigator: {
       clipboard: options.clipboardAvailable === false ? undefined : {
         writeText: async (text) => {
+          if (typeof options.clipboardWriteText === "function") {
+            await options.clipboardWriteText(text);
+            copiedText.push(text);
+            return;
+          }
           if (options.clipboardError) {
             throw options.clipboardError instanceof Error ? options.clipboardError : new Error(String(options.clipboardError));
           }
@@ -558,6 +585,14 @@ function createHarness(options = {}) {
       return partial[0];
     }
     return null;
+  }
+
+  function resolveEventTarget(target, eventName) {
+    const anchor = resolveClickable(target);
+    if (!anchor) return null;
+    if (typeof anchor.props[eventName] === "function") return anchor;
+    return renderer.nodeList.find((node) =>
+      typeof node.props[eventName] === "function" && self.findIn(node, (child) => child === anchor)) || null;
   }
 
   Object.assign(self, {
@@ -625,10 +660,16 @@ function createHarness(options = {}) {
       return self;
     },
     async hover(target) {
-      const node = resolveClickable(target);
+      const node = resolveEventTarget(target, "onMouseEnter");
       if (!node) throw new Error("未找到可悬停的「" + target + "」");
-      if (typeof node.props.onMouseEnter !== "function") throw new Error("「" + target + "」没有 onMouseEnter");
       node.props.onMouseEnter({ preventDefault() {}, stopPropagation() {}, currentTarget: node, target: node });
+      await flush();
+      return self;
+    },
+    async leave(target) {
+      const node = resolveEventTarget(target, "onMouseLeave");
+      if (!node) throw new Error("未找到可离开的「" + target + "」");
+      node.props.onMouseLeave({ preventDefault() {}, stopPropagation() {}, currentTarget: node, target: node });
       await flush();
       return self;
     },

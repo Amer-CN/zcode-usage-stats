@@ -399,6 +399,8 @@ body[data-ds-dark-theme] .ust-date::-webkit-calendar-picker-indicator { filter: 
 .ust-sess:last-child { border-bottom: 0; }
 .ust-sess-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; min-width: 0; }
 .ust-sess-name { position: relative; display: flex; align-items: baseline; flex: 1 1 140px; min-width: 0; }
+/* 提示与名称之间的 8px 间隙也属于悬停区，避免移入提示时关闭。 */
+.ust-sess-name.is-open::before { content: ""; position: absolute; top: 100%; left: 0; width: 100%; height: 8px; }
 .ust-sess-label {
 	flex: 1 1 auto; min-width: 0; padding: 0;
 	font: inherit; font-size: 13px; font-weight: 650; line-height: 1.4; color: var(--ink);
@@ -416,7 +418,7 @@ body[data-ds-dark-theme] .ust-date::-webkit-calendar-picker-indicator { filter: 
 	font-size: 12px; line-height: 1.45; color: var(--ink); background: var(--surface);
 	border: 1px solid var(--rule); border-radius: 12px;
 	box-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 16%, transparent);
-	overflow-wrap: anywhere; pointer-events: none;
+	overflow-wrap: anywhere; pointer-events: auto;
 }
 .ust-sess-tip-title { display: block; font-weight: 650; }
 .ust-sess-tip-id {

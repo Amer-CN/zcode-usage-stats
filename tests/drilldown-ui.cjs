@@ -8,6 +8,8 @@
  */
 "use strict";
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { createHarness, paths } = require("./client-harness.cjs");
 
 const TESTS = [];
@@ -284,9 +286,30 @@ test("testSessionNameTooltipOpensOnHoverAndFocusAndDismissesSafely", async () =>
   assert.equal(h.findByClass("ust-sess-tip"), null, "Escape 隐藏提示");
 
   await h.hover(action);
-  h.findByAria(action).props.onMouseLeave({});
+  await h.leave(action);
+  assert.equal(h.findByClass("ust-sess-tip"), null, "鼠标离开组合区域隐藏提示");
+});
+
+test("testSessionTooltipStaysOpenWhenPointerMovesFromNameToTooltip", async () => {
+  const h = await boot();
+  await openAlphaSessions(h);
+  const action = "复制会话 ID sess-2";
+
+  await h.hover(action);
+  const button = h.findByAria(action);
+  if (typeof button.props.onMouseLeave === "function") button.props.onMouseLeave({});
   await h.flush();
-  assert.equal(h.findByClass("ust-sess-tip"), null, "鼠标离开隐藏提示");
+  assert.ok(h.findByClass("ust-sess-tip"), "从名称移入提示时不应关闭");
+
+  await h.leave(action);
+  assert.equal(h.findByClass("ust-sess-tip"), null, "离开名称与提示的组合区域才关闭");
+});
+
+test("testSessionTooltipStyleAllowsPointerInteraction", () => {
+  const css = fs.readFileSync(path.join(__dirname, "..", "build", "panel.css"), "utf8");
+  const rule = /\.ust-sess-tip\s*\{([^}]*)\}/.exec(css);
+  assert.ok(rule, "存在会话提示样式");
+  assert.ok(!/pointer-events\s*:\s*none/.test(rule[1]), "提示允许指针交互");
 });
 
 test("testSessionNameCopiesExactIdShowsTimedStatusAndKeepsDetailsIndependent", async () => {
@@ -319,8 +342,8 @@ test("testSessionNameCopiesExactIdShowsTimedStatusAndKeepsDetailsIndependent", a
   assert.equal(h.findByClass("ust-sess-copied"), null, "复制状态在 1600 ms 后消失");
 });
 
-test("testSessionNameClipboardRejectionNeverShowsSuccess", async () => {
-  const h = createHarness({ clipboardError: new Error("clipboard denied") });
+test("testSessionNameClipboardApiRejectionAndFallbackFailureNeverShowSuccess", async () => {
+  const h = createHarness({ clipboardError: new Error("clipboard denied"), copyFallbackResult: false });
   await h.mount();
   await h.click("全部");
   await openAlphaSessions(h);
@@ -331,6 +354,20 @@ test("testSessionNameClipboardRejectionNeverShowsSuccess", async () => {
   assert.deepEqual(h.copiedText, [], "拒绝时没有记录成功写入");
   assert.equal(h.findByClass("ust-sess-copied"), null, "拒绝时不显示已复制");
   assert.ok(h.findByClass("ust-sess-tip"), "失败不伪装成成功，提示仍可继续查看");
+});
+
+test("testSessionNameUsesTextareaFallbackAfterClipboardApiRejection", async () => {
+  const h = createHarness({ clipboardError: new Error("clipboard denied"), copyFallbackResult: true });
+  await h.mount();
+  await h.click("全部");
+  await openAlphaSessions(h);
+  const action = "复制会话 ID sess-2";
+
+  await h.hover(action);
+  await h.click(action);
+  assert.deepEqual(h.copiedText, ["sess-2"], "API 拒绝后继续尝试 textarea 回退");
+  assert.equal(h.textOf(h.findByClass("ust-sess-copied")), "已复制", "回退成功后才显示状态");
+  assert.equal(h.findByClass("ust-sess-tip"), null, "回退成功同样关闭提示");
 });
 
 test("testSessionNameUsesTextareaFallbackWhenClipboardApiIsUnavailable", async () => {
@@ -357,6 +394,53 @@ test("testSessionNameTextareaFallbackFailureNeverShowsSuccess", async () => {
   await h.click(action);
   assert.deepEqual(h.copiedText, [], "execCommand 失败时没有记录成功写入");
   assert.equal(h.findByClass("ust-sess-copied"), null, "回退失败时不显示已复制");
+});
+
+test("testSessionNameRapidCopyIgnoresStaleCompletionAndTimer", async () => {
+  const writes = [];
+  const h = createHarness({
+    clipboardWriteText: (text) => new Promise((resolve, reject) => writes.push({ text, resolve, reject })),
+    copyFallbackResult: false,
+  });
+  await h.mount();
+  await h.click("全部");
+  await openAlphaSessions(h);
+  const action = "复制会话 ID sess-2";
+
+  await h.click(action);
+  await h.click(action);
+  assert.equal(writes.length, 2, "两次点击各发起一次复制");
+
+  writes[1].reject(new Error("latest copy failed"));
+  await h.flush();
+  assert.equal(h.findByClass("ust-sess-copied"), null, "最新复制失败时不显示成功");
+
+  writes[0].resolve();
+  await h.flush();
+  assert.deepEqual(h.copiedText, ["sess-2"], "第一次写入本身成功");
+  assert.equal(h.findByClass("ust-sess-copied"), null, "旧请求完成不能覆盖最新失败状态");
+  assert.equal(h.scheduledTimers.filter((timer) => timer.ms === 1600).length, 0, "旧请求完成不能安排状态定时器");
+});
+
+test("testSessionNameUnmountBeforeCopyResolutionDoesNotScheduleTimer", async () => {
+  const writes = [];
+  const h = createHarness({
+    clipboardWriteText: (text) => new Promise((resolve) => writes.push({ text, resolve })),
+  });
+  await h.mount();
+  await h.click("全部");
+  await openAlphaSessions(h);
+  const action = "复制会话 ID sess-2";
+
+  await h.click(action);
+  assert.equal(writes.length, 1, "复制请求处于等待状态");
+  await h.click("返回项目列表");
+  assert.equal(h.findByAria(action), null, "会话名称已卸载");
+
+  writes[0].resolve();
+  await h.flush();
+  assert.equal(h.findByClass("ust-sess-copied"), null, "卸载后完成不渲染成功状态");
+  assert.equal(h.scheduledTimers.filter((timer) => timer.ms === 1600).length, 0, "卸载后完成不安排定时器");
 });
 
 test("testSessionTitlesMergeAcrossPagesWithoutDuplicateRows", async () => {

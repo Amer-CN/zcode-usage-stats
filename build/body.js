@@ -879,7 +879,7 @@ window.__ModuleLoader__.load({
 					return true;
 				}
 			} catch {
-				return false;
+				// API 不可用或被拒绝：继续走已有的 textarea 回退，失败时仍返回 false。
 			}
 			let area = null;
 			try {
@@ -905,33 +905,45 @@ window.__ModuleLoader__.load({
 			const [tipOpen, setTipOpen] = react.useState(false);
 			const [copied, setCopied] = react.useState(false);
 			const copyTimer = react.useRef(null);
+			const mounted = react.useRef(false);
+			const copySeq = react.useRef(0);
 			const id = row && typeof row.id === "string" ? row.id : "";
 			const display = row.title || row.label || id || "未知会话";
 			const tipId = "ust-sess-tip-" + (sessionRowKeyOf(row) || "unknown").replace(/[^a-zA-Z0-9_-]/g, "-");
-			react.useEffect(() => () => {
-				if (copyTimer.current) clearTimeout(copyTimer.current);
+			react.useEffect(() => {
+				mounted.current = true;
+				return () => {
+					mounted.current = false;
+					copySeq.current += 1;
+					if (copyTimer.current) clearTimeout(copyTimer.current);
+					copyTimer.current = null;
+				};
 			}, []);
 			const copy = async () => {
+				const request = ++copySeq.current;
 				if (copyTimer.current) clearTimeout(copyTimer.current);
 				copyTimer.current = null;
 				setCopied(false);
 				const ok = await copyText(id);
-				if (!ok) return;
+				if (!mounted.current || request !== copySeq.current || !ok) return;
 				setTipOpen(false);
 				setCopied(true);
+				if (copyTimer.current) clearTimeout(copyTimer.current);
 				copyTimer.current = setTimeout(() => {
 					copyTimer.current = null;
-					setCopied(false);
+					if (mounted.current && request === copySeq.current) setCopied(false);
 				}, 1600);
 			};
-			return element("span", { className: "ust-sess-name" },
+			return element("span", {
+				className: "ust-sess-name" + (tipOpen ? " is-open" : ""),
+				onMouseEnter: () => setTipOpen(true),
+				onMouseLeave: () => setTipOpen(false),
+			},
 				element("button", {
 					type: "button", className: "ust-sess-label",
 					"aria-label": "复制会话 ID " + (id || display),
 					"aria-describedby": tipOpen ? tipId : undefined,
 					onClick: copy,
-					onMouseEnter: () => setTipOpen(true),
-					onMouseLeave: () => setTipOpen(false),
 					onFocus: () => setTipOpen(true),
 					onBlur: () => setTipOpen(false),
 					onKeyDown: (e) => {
