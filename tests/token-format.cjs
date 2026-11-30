@@ -4,6 +4,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { createHarness } = require("./client-harness.cjs");
+const { contentWidth } = require("./layout.cjs");
 
 // Test the real client helper without exporting it from the production IIFE.
 // Start at its declaration and scan balanced braces so nested blocks are safe.
@@ -128,3 +130,98 @@ for (const narrow of [false, true]) {
 		`x=[${left},${right}] within [0,${minSvgWidth}], y=${y} within [0,${minSvgHeight}]`);
 }
 console.log("ok  compact peak axis geometry — narrow and wide layouts fit");
+
+// Dense layouts put interior peaks close to both SVG edges. The compact label
+// can be as wide as 999.99万亿, so edge anchoring must account for the whole
+// conservative label box rather than only the first/last point indices.
+const TREND_CALLOUT_LABEL_WIDTH = 72;
+const TREND_CALLOUT_INSET = 4;
+const WIDEST_COMPACT_LABEL = "999.99万亿";
+
+function localDateKey(date) {
+	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function summaryWithDays(h, days) {
+	const total = days.reduce((sum, day) => sum + day.total, 0);
+	const body = h.summaryBody("gen-1");
+	body.summary = { ...body.summary, totalTokens: total, peakDayTokens: Math.max(...days.map((day) => day.total)) };
+	body.grandTotal = total;
+	body.days = days;
+	body.totals = [{ model: "model-a", color: "#1D5FD0", total, input: total, output: 0, cacheRead: 0, cacheWrite: 0 }];
+	body.topModel = { name: "model-a", color: "#1D5FD0", tokens: total, percent: 100 };
+	return body;
+}
+
+function denseTrendDays(kind, peakIndex) {
+	const peak = 999_990_000_000_000; // 999.99万亿
+	if (kind === "hour") {
+		const date = localDateKey(new Date());
+		const hours = Array.from({ length: 24 }, (_, hour) => {
+			const total = hour === peakIndex ? peak : 1;
+			return { hour, total, byModel: [{ model: "model-a", total }] };
+		});
+		const total = hours.reduce((sum, item) => sum + item.total, 0);
+		return [{ date, total, turns: 1, hours, byModel: [{ model: "model-a", total }] }];
+	}
+	return Array.from({ length: 30 }, (_, index) => {
+		const total = index === peakIndex ? peak : 1;
+		return {
+			date: `2026-11-${String(index + 1).padStart(2, "0")}`,
+			total,
+			turns: 1,
+			byModel: [{ model: "model-a", total }],
+		};
+	});
+}
+
+async function trendCalloutFailure({ viewport, kind, peakIndex }) {
+	const h = createHarness({ panelWidth: contentWidth(viewport) });
+	try {
+		const body = summaryWithDays(h, denseTrendDays(kind, peakIndex));
+		h.setResponder((req) => req.path === "/api/usage-stats" ? { status: 200, body } : null);
+		await h.mount();
+		await h.click(kind === "hour" ? "今天" : "全部");
+
+		const svg = h.find((node) => node.host === "svg" && node.props["aria-label"] === "用量趋势折线图");
+		assert.ok(svg, `${kind} @${viewport}: trend SVG exists`);
+		const callout = h.find((node) => h.hasClass(node, "ust-callout") && h.textOf(node) === WIDEST_COMPACT_LABEL);
+		assert.ok(callout, `${kind} @${viewport}: widest compact peak callout exists`);
+
+		const x = Number(callout.props.x);
+		const anchor = callout.props.textAnchor;
+		const left = anchor === "end" ? x - TREND_CALLOUT_LABEL_WIDTH : anchor === "middle" ? x - TREND_CALLOUT_LABEL_WIDTH / 2 : x;
+		const right = anchor === "end" ? x : anchor === "middle" ? x + TREND_CALLOUT_LABEL_WIDTH / 2 : x + TREND_CALLOUT_LABEL_WIDTH;
+		const svgWidth = Number(svg.props.width);
+		if (left < TREND_CALLOUT_INSET || right > svgWidth - TREND_CALLOUT_INSET) {
+			return `${kind} @${viewport} peak ${peakIndex}: label x=[${left.toFixed(2)},${right.toFixed(2)}] outside safe SVG [${TREND_CALLOUT_INSET},${(svgWidth - TREND_CALLOUT_INSET).toFixed(2)}] (anchor=${anchor})`;
+		}
+		return null;
+	} finally {
+		h.unmount();
+	}
+}
+
+(async () => {
+	const failures = [];
+	for (const viewport of [320, 390]) {
+		for (const kind of ["hour", "day"]) {
+			for (const peakIndex of [1, kind === "hour" ? 22 : 28]) {
+				const failure = await trendCalloutFailure({ viewport, kind, peakIndex });
+				if (failure) failures.push(failure);
+			}
+		}
+	}
+	assert.deepEqual(failures, [], "dense trend callouts keep the widest compact label inside both SVG edges");
+	console.log("ok  compact trend callout geometry — 8 dense edge cases fit");
+
+	assert.equal(fmtTokens(Symbol("tokens")), "0", "fmtTokens(Symbol) is invalid rather than throwing");
+	assert.equal(fmtTokens({
+		valueOf() { throw new Error("valueOf rejected"); },
+		toString() { throw new Error("toString rejected"); },
+	}), "0", "fmtTokens returns 0 when numeric coercion throws");
+	console.log("ok  fmtTokens invalid coercion — Symbol and throwing object return 0");
+})().catch((error) => {
+	console.error(error);
+	process.exitCode = 1;
+});

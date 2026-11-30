@@ -509,7 +509,7 @@ test("testMountPublishesOldSnapshotThenPollsForNewGeneration", async () => {
       return { status: 200, body: { ...h.summaryBody("gen-1"), refreshing: true } };
     }
     const body = h.summaryBody("gen-2");
-    body.summary.totalTokens += 1;
+    body.summary.totalTokens += 10000;
     return { status: 200, body: { ...body, refreshing: false } };
   });
   await h.mount();
@@ -533,7 +533,7 @@ test("testMountPublishesOldSnapshotThenPollsForNewGeneration", async () => {
   assert.equal(polls[1].url, "/api/usage-stats", "后续轮询不带 refresh=1");
   assert.equal(polls[1].params.has("refresh"), false);
   const refreshedTotalMetric = h.nodesOfClass("ust-metric").find((node) => h.textOf(node).includes("累计 Token"));
-  assert.equal(h.textOf(h.findIn(refreshedTotalMetric, (node) => h.hasClass(node, "ust-metric-sub"))), "2.16万", "新代次替换旧快照");
+  assert.equal(h.textOf(h.findIn(refreshedTotalMetric, (node) => h.hasClass(node, "ust-metric-sub"))), "3.16万", "新代次替换旧快照");
   assert.equal(h.findByClass("ust-refresh-bubble"), null, "新快照到达后移除气泡");
   assert.equal(h.pollTimers.filter((timer) => !timer.cancelled).length, 0, "完成后没有残留轮询定时器");
 });

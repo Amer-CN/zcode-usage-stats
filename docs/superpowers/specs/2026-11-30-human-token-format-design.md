@@ -1,6 +1,7 @@
 # Human-readable token formatting
 
-**Status:** Approved by user on 2026-11-30  
+**Status:** Approved by user on 2026-11-30
+
 **Scope:** client display only (`build/body.js`, generated `lib/client.js`, tests, README). No host/API/accounting changes.
 
 ## Intent

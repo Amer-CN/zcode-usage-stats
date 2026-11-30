@@ -53,7 +53,7 @@ Create `tests/token-format.cjs` that extracts and evaluates the client `fmtToken
 
 - [ ] **Step 2: Run the test and verify it fails**
 
-Run: `node tests/token-format.cjs`  
+Run: `node tests/token-format.cjs`
 Expected: FAIL because `fmtTokens` does not exist.
 
 - [ ] **Step 3: Implement `fmtTokens` in `build/body.js`**
@@ -62,7 +62,7 @@ Replace `fmtLarge` with `fmtTokens` using the exact unit thresholds and formatti
 
 - [ ] **Step 4: Run boundary tests and verify they pass**
 
-Run: `node tests/token-format.cjs`  
+Run: `node tests/token-format.cjs`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
@@ -100,7 +100,7 @@ Extend `tests/drilldown-ui.cjs` with large-value fixtures asserting:
 
 - [ ] **Step 2: Run tests and verify they fail**
 
-Run: `node tests/token-format.cjs && node tests/drilldown-ui.cjs`  
+Run: `node tests/token-format.cjs && node tests/drilldown-ui.cjs`
 Expected: FAIL on old `fmtLarge`/`fmtFull` token call sites.
 
 - [ ] **Step 3: Replace token call sites in `build/body.js`**
@@ -116,12 +116,12 @@ Remove the duplicate raw+compact trend tooltip total; show one compact total.
 
 - [ ] **Step 4: Assemble and run focused tests**
 
-Run: `node build/assemble.cjs && cp build/client.new.js lib/client.js && node tests/token-format.cjs && node tests/drilldown-ui.cjs`  
+Run: `node build/assemble.cjs && cp build/client.new.js lib/client.js && node tests/token-format.cjs && node tests/drilldown-ui.cjs`
 Expected: PASS.
 
 - [ ] **Step 5: Run full suite**
 
-Run: `node tests/session-title-core.cjs && node tests/usage-core.cjs && node tests/host-scan.cjs && bash tests/acceptance.sh`  
+Run: `node tests/session-title-core.cjs && node tests/usage-core.cjs && node tests/host-scan.cjs && bash tests/acceptance.sh`
 Expected: all PASS.
 
 - [ ] **Step 6: Commit**
@@ -149,7 +149,7 @@ Add `node tests/token-format.cjs` to `tests/acceptance.sh`; expected total becom
 
 - [ ] **Step 2: Run acceptance and verify the new gate is exercised**
 
-Run: `bash tests/acceptance.sh`  
+Run: `bash tests/acceptance.sh`
 Expected: 30/30 PASS.
 
 - [ ] **Step 3: Update README**
