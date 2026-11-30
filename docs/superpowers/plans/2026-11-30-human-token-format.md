@@ -45,6 +45,8 @@ Create `tests/token-format.cjs` that extracts and evaluates the client `fmtToken
 - `100000 → 10万`
 - `100001 → 10万`
 - `123400000 → 1.23亿`
+- `22341000000 → 223.41亿`
+- `223410000000 → 2234.1亿`
 - `999999999999 → 1万亿`
 - `0.4 → <1`
 - `-1`, `NaN`, `Infinity`, `undefined`, `"bad"` → `0`.
