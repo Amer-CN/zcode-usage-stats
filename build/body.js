@@ -19,6 +19,37 @@ window.__ModuleLoader__.load({
 		const REPO_URL = "https://github.com/" + REPO;
 
 		// ---------- 格式化 ----------
+		function fmtTokens(value) {
+			const n = Number(value);
+			if (!Number.isFinite(n) || n <= 0) return "0";
+			if (n < 1) return "<1";
+			if (n < 1e4) {
+				const whole = Math.round(n);
+				return whole < 1e4 ? whole.toLocaleString("zh-CN") : "1万";
+			}
+
+			let unit = 1e4;
+			let label = "万";
+			if (n >= 1e12) {
+				unit = 1e12;
+				label = "万亿";
+			} else if (n >= 1e8) {
+				unit = 1e8;
+				label = "亿";
+			}
+
+			let scaled = Math.round(n / unit * 100) / 100;
+			if (unit === 1e4 && scaled >= 1e4) {
+				unit = 1e8;
+				label = "亿";
+				scaled = Math.round(n / unit * 100) / 100;
+			} else if (unit === 1e8 && scaled >= 1e4) {
+				unit = 1e12;
+				label = "万亿";
+				scaled = Math.round(n / unit * 100) / 100;
+			}
+			return String(scaled) + label;
+		}
 		function fmtLarge(n) {
 			n = Number(n) || 0;
 			if (n >= 1e8) return (n / 1e8).toFixed(2) + "亿";
