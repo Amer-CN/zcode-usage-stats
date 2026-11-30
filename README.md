@@ -125,6 +125,7 @@ GET /api/usage-stats/version ──► GitHub tags（6 小时缓存；离线/限
 | 指标 | 口径 |
 |------|------|
 | Token 用量 | 以 `assistant/message` 事件携带的全量 `usage` 为准（input + output + cacheRead + cacheWrite）；流式 `assistant/chunk` 的 usage 不重复计 |
+| Token 显示 | 全界面统一紧凑格式：0 或无效值显示 `0`，0 到 1 之间的正数显示 `<1`，小于 1 万的数量四舍五入并加千分位；达到 1 万后按 `万` / `亿` / `万亿` 显示，保留至多两位小数并去掉尾零，进位时自动升级单位（如 `99,999,950` → `1亿`）。普通文案、图表刻度与峰值标注、tooltip、`title`、模型 / 项目 / 会话行及展开的四桶明细都使用同一格式；只改变展示，不改变计算、排序或下钻口径 |
 | Turns | 以 `step/end` 事件按新 turn 计数（覆盖 completed / failed / cancelled） |
 | 模型归属 | 优先取消息自身 `message.source.model`（逐条准确），回退事件 `data.model` / `request/context` 当前模型，再回退 `other` |
 | 活跃日 | 当天有 ≥1 条 usage 事件；连续天数按活跃日相邻日推算 |
@@ -178,7 +179,8 @@ zcode-usage-stats/
 │   ├── panel.css         # 前端真源：样式与配色变量
 │   └── assemble.cjs      # 合成脚本：body.js + panel.css → client.new.js
 ├── tests/
-│   ├── acceptance.sh     # 验收门禁：29 项检查（一条命令跑完）
+│   ├── acceptance.sh     # 验收门禁：30 项检查（一条命令跑完）
+│   ├── token-format.cjs  # 紧凑 Token 格式边界与显示调用点审计
 │   ├── session-title-core.cjs # 宿主标题提取 / 回退 / 安全路径 / 去重 / 容错
 │   ├── harness.cjs       # 渲染挂具：按窗口宽度渲染出预览 HTML（默认合成数据）
 │   ├── client-harness.cjs # 下钻交互挂具：合成 fixtures + 假 fetch（不读真实数据）
@@ -215,20 +217,23 @@ node build/assemble.cjs
 # 3. 用合成结果覆盖部署文件
 cp build/client.new.js lib/client.js
 
-# 4. 前端验收（29 项必须全过）
+# 4. Token 显示格式：边界值、单位进位与调用点审计
+node tests/token-format.cjs
+
+# 5. 前端验收（30 项必须全过）
 bash tests/acceptance.sh
 
-# 5. 纯函数口径：解析 / 账本 / 迁移 / 分页
+# 6. 纯函数口径：解析 / 账本 / 迁移 / 分页
 node tests/usage-core.cjs
 
-# 6. 下钻交互：模型 → 项目 → 会话
+# 7. 下钻交互：模型 → 项目 → 会话
 node tests/drilldown-ui.cjs
 
-# 7. 宿主侧回归（Node 24 / Electron 运行时均可）
+# 8. 宿主侧回归（Node 24 / Electron 运行时均可）
 node tests/host-scan.cjs
 ```
 
-验收脚本会按窗口宽度（320 / 410 / 620 / 900 / 1280）渲染出预览 HTML（`tests/preview-*.html`）并跑几何断言、WCAG 对比度、色板合规、侧栏 / 更新契约，最后跑三个逻辑门禁：`usage-core`（解析、项目归一化、闭区间、迁移）、`drilldown-ui`（标题 / 复制、精确模型、搜索、四桶、分页、范围记忆、自动刷新与快照换代）与 `session-title-core`（宿主标题提取、回退、安全路径、去重与容错）。
+验收脚本会按窗口宽度（320 / 410 / 620 / 900 / 1280）渲染出预览 HTML（`tests/preview-*.html`）并跑几何断言、WCAG 对比度、色板合规、侧栏 / 更新契约，最后跑四个逻辑门禁：`usage-core`（解析、项目归一化、闭区间、迁移）、`drilldown-ui`（标题 / 复制、精确模型、搜索、四桶、分页、范围记忆、自动刷新与快照换代）、`session-title-core`（宿主标题提取、回退、安全路径、去重与容错）与 `token-format`（紧凑格式边界、单位进位及显示调用点审计）。
 **默认使用内置合成数据**，所以同一个 commit 在任何机器上结果一致；要用真实数据复核，显式传
 `USAGE_CACHE=/path/to/usage-stats-cache.json bash tests/acceptance.sh`。
 
