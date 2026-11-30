@@ -50,12 +50,6 @@ window.__ModuleLoader__.load({
 			}
 			return String(scaled) + label;
 		}
-		function fmtLarge(n) {
-			n = Number(n) || 0;
-			if (n >= 1e8) return (n / 1e8).toFixed(2) + "亿";
-			if (n >= 1e4) return (n / 1e4).toFixed(1) + "万";
-			return String(Math.round(n));
-		}
 		function fmtFull(n) {
 			return (Number(n) || 0).toLocaleString("zh-CN");
 		}
@@ -323,8 +317,8 @@ window.__ModuleLoader__.load({
 		function SummaryMetrics({ summary }) {
 			const s = summary || {};
 			return element("div", { className: "ust-metrics ust-kpis" },
-				element(Metric, { icon: element(IconToken), label: "累计 Token", value: fmtLarge(s.totalTokens), sub: fmtFull(s.totalTokens || 0) }),
-				element(Metric, { icon: element(IconBolt), label: "单日峰值", value: fmtLarge(s.peakDayTokens), sub: "历史最高一天" }),
+				element(Metric, { icon: element(IconToken), label: "累计 Token", value: fmtTokens(s.totalTokens), sub: fmtTokens(s.totalTokens || 0) }),
+				element(Metric, { icon: element(IconBolt), label: "单日峰值", value: fmtTokens(s.peakDayTokens), sub: "历史最高一天" }),
 				element(Metric, { icon: element(IconChat), label: "最长会话", value: fmtDuration(s.longestSessionMs), sub: "单个会话持续最久", text: true }),
 				element(Metric, { icon: element(IconCalendar), label: "当前连续", value: String(s.currentStreak || 0) + " 天", sub: "有用量的连续天" }),
 				element(Metric, { icon: element(IconTrend), label: "最长连续", value: String(s.longestStreak || 0) + " 天", sub: "历史最长连续" }),
@@ -477,7 +471,7 @@ window.__ModuleLoader__.load({
 					} else {
 						marks.push(element("circle", { key: "w" + i, className: qF(qLevel(w.total, model.weekLevels)), cx: x, cy: y, r: rOf(w.total, maxWk) }));
 					}
-					marks.push(hitCell(i, 0, "h" + i, title, w.total > 0 ? fmtFull(w.total) + " tokens" : "当周无用量"));
+					marks.push(hitCell(i, 0, "h" + i, title, w.total > 0 ? fmtTokens(w.total) + " tokens" : "当周无用量"));
 					// 日期标签放在点带下方，不与点重叠
 					if (i % 4 === 0) marks.push(element("text", { key: "wl" + i, className: "ust-axis", x: x, y: cy(0) + rMax + 13, textAnchor: "middle" }, fmtDayLabel(w.first).replace(" ", "")));
 				});
@@ -492,8 +486,8 @@ window.__ModuleLoader__.load({
 					}
 					// 视觉点不绑事件，交互统一交给命中格
 					const body = isCum
-						? "累计 " + fmtFull(c.cum) + " tokens"
-						: (v > 0 ? fmtFull(c.total) + " tokens · " + c.turns + " 轮" : "当日无用量");
+						? "累计 " + fmtTokens(c.cum) + " tokens"
+						: (v > 0 ? fmtTokens(c.total) + " tokens · " + c.turns + " 轮" : "当日无用量");
 					marks.push(hitCell(colOf(c), rowOf(c), "h" + i, fmtDayLabel(c.key), body));
 				});
 			}
@@ -525,7 +519,7 @@ window.__ModuleLoader__.load({
 						element("text", {
 							className: "ust-callout", x: x, y: ty,
 							textAnchor: x > W - 60 ? "end" : x < 60 ? "start" : "middle",
-						}, "峰值 " + fmtLarge(model.peak.total)),
+						}, "峰值 " + fmtTokens(model.peak.total)),
 					);
 				})()
 				: null;
@@ -626,7 +620,7 @@ window.__ModuleLoader__.load({
 			const grid = [
 				element("line", { key: "g0", className: "ust-grid", x1: PAD_L, y1: topY, x2: PAD_L + plotW, y2: topY }),
 				element("line", { key: "g1", className: "ust-baseline", x1: PAD_L, y1: baseY, x2: PAD_L + plotW, y2: baseY }),
-				element("text", { key: "t0", className: "ust-axis", x: PAD_L - 7, y: topY + 4, textAnchor: "end" }, fmtLarge(peakTotal)),
+				element("text", { key: "t0", className: "ust-axis", x: PAD_L - 7, y: topY + 4, textAnchor: "end" }, fmtTokens(peakTotal)),
 				element("text", { key: "t1", className: "ust-axis", x: PAD_L - 7, y: baseY + 4, textAnchor: "end" }, "0"),
 			];
 
@@ -667,7 +661,7 @@ window.__ModuleLoader__.load({
 					element("text", {
 						className: "ust-callout", x: x(peakIdx), y: below ? py + 20 : py - 11,
 						textAnchor: peakIdx === 0 ? "start" : peakIdx === N - 1 ? "end" : "middle",
-					}, fmtLarge(peakVal)),
+					}, fmtTokens(peakVal)),
 				);
 			})() : null;
 
@@ -685,11 +679,11 @@ window.__ModuleLoader__.load({
 						element("span", { className: "ust-tip-key" },
 							element("span", { className: "ust-tip-swatch", style: { background: cVar(s.rank) } }),
 							element("span", null, s.model)),
-						element("span", { className: "ust-tip-val" }, fmtFull(values[i].vals[k])))
+						element("span", { className: "ust-tip-val" }, fmtTokens(values[i].vals[k])))
 					: null);
 				placeTip(e, element("div", null,
 					element("div", { className: "ust-tip-title" }, (isHour ? fmtDayLabel(singleDate) + " " : "") + xLabel(xData[i])),
-					element("div", { className: "ust-tip-body" }, fmtFull(visTotals[i]) + " tokens · " + fmtLarge(visTotals[i])),
+					element("div", { className: "ust-tip-body" }, fmtTokens(visTotals[i]) + " tokens"),
 					rows,
 				));
 			};
@@ -800,7 +794,7 @@ window.__ModuleLoader__.load({
 					// 命中扇区：从本段第一刻中心到末刻中心，左右各扩半格 = 整圈无缝
 					const tip = element("div", null,
 						element("div", { className: "ust-tip-title" }, s.model),
-						element("div", { className: "ust-tip-body" }, fmtFull(s.total) + " tokens · " + (sum > 0 ? (s.total / sum * 100).toFixed(1) : "0") + "%"),
+						element("div", { className: "ust-tip-body" }, fmtTokens(s.total) + " tokens · " + (sum > 0 ? (s.total / sum * 100).toFixed(1) : "0") + "%"),
 						s.children ? element("div", { className: "ust-tip-body" }, "含 " + s.children.map((c) => c.model).join("、")) : null,
 					);
 					const show = (e) => { setActive(s.model); placeTip(e, tip); };
@@ -827,7 +821,7 @@ window.__ModuleLoader__.load({
 						element("div", { className: "ust-donut", style: { width: SIZE + "px", height: SIZE + "px" } },
 							element("svg", { viewBox: "0 0 " + SIZE + " " + SIZE, role: "img", "aria-label": "模型用量刻度环" }, ticks, hitBands),
 							element("div", { className: "ust-donut-center" },
-								element("div", { className: "num" }, fmtLarge(sum)),
+								element("div", { className: "num" }, fmtTokens(sum)),
 								element("div", { className: "lab" }, "tokens"),
 							),
 						),
@@ -854,7 +848,7 @@ window.__ModuleLoader__.load({
 										element("span", { className: "ust-model-dot " + cB(s.rank) }),
 										element("span", { title: s.children ? s.children.map((c) => c.model).join("、") : s.model }, s.model)),
 									element("span", { className: "ust-model-row" },
-										element("span", { className: "ust-model-sub" }, fmtLarge(s.total)),
+										element("span", { className: "ust-model-sub" }, fmtTokens(s.total)),
 										element("span", { className: "ust-model-val" }, pct + "%")),
 									element("span", {
 										className: "ust-model-bar " + cB(s.rank),
@@ -876,7 +870,7 @@ window.__ModuleLoader__.load({
 											onKeyDown: keyActivate(() => pick(c.model)),
 										},
 											element("span", { className: "ust-model-child-name" }, c.model),
-											element("span", { className: "ust-model-child-val" }, fmtLarge(c.total))))));
+											element("span", { className: "ust-model-child-val" }, fmtTokens(c.total))))));
 								return [row, kids];
 							}),
 						),
@@ -1045,7 +1039,7 @@ window.__ModuleLoader__.load({
 					return element("li", { key: sessionKey, className: "ust-sess" },
 						element("div", { className: "ust-sess-row" },
 							element(SessionName, { row }),
-							element("span", { className: "ust-sess-total", title: fmtFull(row.total) + " tokens" }, fmtLarge(row.total) + " tokens"),
+							element("span", { className: "ust-sess-total", title: fmtTokens(row.total) + " tokens" }, fmtTokens(row.total) + " tokens"),
 							row.last > 0 ? element("span", { className: "ust-sess-last" }, "最近活动 " + fmtDateTime(row.last)) : null,
 							element("button", {
 								type: "button", className: "ust-btn ust-btn--ghost ust-sess-exp",
@@ -1057,7 +1051,7 @@ window.__ModuleLoader__.load({
 						expanded ? element("div", { className: "ust-buckets" },
 							BUCKET_FIELDS.map(([label, field]) => element("div", { key: field, className: "ust-bucket" },
 								element("span", { className: "ust-bucket-lab" }, label),
-								element("span", { className: "ust-bucket-val" }, fmtFull(row[field])),
+								element("span", { className: "ust-bucket-val" }, fmtTokens(row[field])),
 							)),
 							element("div", { key: "cacheHit", className: "ust-bucket" },
 								element("span", { className: "ust-bucket-lab", title: "缓存读 ÷（输入 + 缓存读 + 缓存写）" }, "缓存命中"),
@@ -1078,7 +1072,7 @@ window.__ModuleLoader__.load({
 							row.cwd ? element("span", { className: "ust-drill-path", title: row.cwd }, row.cwd) : null,
 						),
 						element("span", { className: "ust-drill-nums" },
-							element("span", { className: "ust-drill-total", title: fmtFull(row.total) + " tokens" }, fmtLarge(row.total) + " tokens"),
+							element("span", { className: "ust-drill-total", title: fmtTokens(row.total) + " tokens" }, fmtTokens(row.total) + " tokens"),
 							typeof row.sessionCount === "number" ? element("span", { className: "ust-drill-count" }, "会话数 " + fmtFull(row.sessionCount)) : null,
 						),
 					),
@@ -1569,9 +1563,9 @@ window.__ModuleLoader__.load({
 				),
 				element(SummaryMetrics, { summary: data.summary }),
 				element("div", { className: "ust-metrics ust-window" },
-					element(Metric, { icon: element(IconToken), label: "窗口 Token", value: fmtLarge(stats.total), sub: fmtFull(stats.total) }),
+					element(Metric, { icon: element(IconToken), label: "窗口 Token", value: fmtTokens(stats.total), sub: fmtTokens(stats.total) }),
 					element(Metric, { icon: element(IconCalendar), label: "活跃天数", value: String(stats.activeDays) + " 天", sub: "有用量的天" }),
-					element(Metric, { icon: element(IconTrend), label: "日均", value: fmtLarge(avgPerActive), sub: "按活跃天平均" }),
+					element(Metric, { icon: element(IconTrend), label: "日均", value: fmtTokens(avgPerActive), sub: "按活跃天平均" }),
 					element(Metric, { icon: element(IconChat), label: "会话累计", value: fmtFull((data && data.sessionCount) || 0), sub: "全部历史" }),
 					element(Metric, { icon: element(IconMail), label: "消息累计", value: fmtFull((data && data.messageCount) || 0), sub: "全部历史" }),
 					element(Metric, { icon: element(IconBolt), label: "最常用模型", value: topName, sub: topSub, text: true }),

@@ -68,3 +68,35 @@ for (const [input, expected] of cases) {
 }
 
 console.log(`ok  fmtTokens boundary cases — ${cases.length} passed`);
+
+// Source audit: token quantities must not fall back to the old compact formatter
+// or the full-count formatter. Read balanced call arguments so nested count
+// expressions are checked as complete expressions rather than partial strings.
+function callArguments(name) {
+	const calls = [];
+	const pattern = new RegExp("\\b" + name + "\\s*\\(", "g");
+	let match;
+	while ((match = pattern.exec(source))) {
+		if (source.slice(Math.max(0, match.index - 9), match.index) === "function ") continue;
+		let depth = 1;
+		let cursor = pattern.lastIndex;
+		const start = cursor;
+		while (depth > 0 && cursor < source.length) {
+			const char = source[cursor++];
+			if (char === "(") depth++;
+			else if (char === ")") depth--;
+		}
+		assert.equal(depth, 0, name + " call has balanced parentheses");
+		calls.push(source.slice(start, cursor - 1).replace(/\s+/g, " ").trim());
+		pattern.lastIndex = cursor;
+	}
+	return calls;
+}
+
+assert.equal(/\bfmtLarge\b/.test(source), false, "obsolete fmtLarge formatter and call sites are removed");
+assert.deepEqual(callArguments("fmtFull").sort(), [
+	"(data && data.sessionCount) || 0",
+	"(data && data.messageCount) || 0",
+	"row.sessionCount",
+].sort(), "fmtFull is reserved for session/message counts, never token quantities");
+console.log("ok  token display source audit — fmtLarge removed; fmtFull limited to counts");

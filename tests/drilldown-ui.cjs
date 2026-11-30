@@ -518,7 +518,7 @@ test("testMountPublishesOldSnapshotThenPollsForNewGeneration", async () => {
   assert.equal(summaries.length, 1, "挂载先发出一次强制刷新");
   assert.equal(summaries[0].url, "/api/usage-stats?refresh=1");
   const totalMetric = h.nodesOfClass("ust-metric").find((node) => h.textOf(node).includes("累计 Token"));
-  assert.equal(h.textOf(h.findIn(totalMetric, (node) => h.hasClass(node, "ust-metric-sub"))), "21,600", "等待期间立即显示旧快照");
+  assert.equal(h.textOf(h.findIn(totalMetric, (node) => h.hasClass(node, "ust-metric-sub"))), "2.16万", "等待期间立即显示旧快照");
   const bubble = h.findByClass("ust-refresh-bubble");
   assert.ok(bubble, "旧快照等待新代次时显示状态气泡");
   assert.equal(bubble.props.role, "status");
@@ -533,7 +533,7 @@ test("testMountPublishesOldSnapshotThenPollsForNewGeneration", async () => {
   assert.equal(polls[1].url, "/api/usage-stats", "后续轮询不带 refresh=1");
   assert.equal(polls[1].params.has("refresh"), false);
   const refreshedTotalMetric = h.nodesOfClass("ust-metric").find((node) => h.textOf(node).includes("累计 Token"));
-  assert.equal(h.textOf(h.findIn(refreshedTotalMetric, (node) => h.hasClass(node, "ust-metric-sub"))), "21,601", "新代次替换旧快照");
+  assert.equal(h.textOf(h.findIn(refreshedTotalMetric, (node) => h.hasClass(node, "ust-metric-sub"))), "2.16万", "新代次替换旧快照");
   assert.equal(h.findByClass("ust-refresh-bubble"), null, "新快照到达后移除气泡");
   assert.equal(h.pollTimers.filter((timer) => !timer.cancelled).length, 0, "完成后没有残留轮询定时器");
 });
@@ -678,7 +678,7 @@ test("testDetail409CannotFinishForcedRefreshOrPublishStalePoll", async () => {
   forcedPoll.resolve({ status: 200, body: { ...h.summaryBody("gen-1"), refreshing: false } });
   await h.flush();
   const totalMetric = h.nodesOfClass("ust-metric").find((node) => h.textOf(node).includes("累计 Token"));
-  assert.equal(h.textOf(h.findIn(totalMetric, (node) => h.hasClass(node, "ust-metric-sub"))), "21,601", "迟到的旧轮询响应不能覆盖新快照");
+  assert.equal(h.textOf(h.findIn(totalMetric, (node) => h.hasClass(node, "ust-metric-sub"))), "2.16万", "迟到的旧轮询响应不能覆盖新快照");
   assert.equal(h.findByClass("ust-refresh-bubble"), null, "强制刷新自己的轮询完成后才移除气泡");
 });
 
@@ -1092,6 +1092,195 @@ test("testStalePageDuringPagingRestartsFromFirstPage", async () => {
   const labels = h.nodesOfClass("ust-sess-label").map((n) => h.textOf(n));
   assert.deepEqual(labels, ["换代后的会话"], "只显示新代次的页一");
   assert.equal(h.nodesOfClass("ust-sess").length, 1, "旧页的行没有残留");
+});
+
+// ── Task 2：所有 token 展示使用万/亿/万亿 ────────────────────
+const LARGE_MODELS = ["model-a", "model-b", "model-c", "model-d", "model-e", "model-f", "model-g", "model-h"];
+const largeModelRows = (values) => LARGE_MODELS.map((model, index) => ({
+  model, color: "#1D5FD0", total: values[index], input: values[index], output: 0, cacheRead: 0, cacheWrite: 0,
+}));
+const LARGE_DAYS = [
+  { date: "2026-11-20", total: 12_340_000, turns: 3, byModel: largeModelRows([9_000_000, 1_000_000, 500_000, 400_000, 300_000, 300_000, 400_000, 440_000]) },
+  { date: "2026-11-21", total: 223_410_000, turns: 3, byModel: largeModelRows([160_000_000, 30_000_000, 15_000_000, 7_000_000, 5_000_000, 3_000_000, 2_000_000, 1_410_000]) },
+  { date: "2026-11-22", total: 22_341_000_000, turns: 3, byModel: largeModelRows([16_500_000_000, 3_000_000_000, 1_500_000_000, 600_000_000, 400_000_000, 200_000_000, 141_000_000, 0]) },
+];
+const LARGE_TOTALS = largeModelRows([16_669_000_000, 3_031_000_000, 1_515_500_000, 607_400_000, 405_300_000, 203_300_000, 143_400_000, 1_850_000]);
+const LARGE_RAW_VALUES = [
+  "44882000000", "44,882,000,000", "22341000000", "22,341,000,000",
+  "22576750000", "22,576,750,000", "7525583333.333333", "7,525,583,333.333333",
+  "18669000000", "18,669,000,000", "16669000000", "16,669,000,000", "12340000", "12,340,000",
+];
+
+async function bootLargeTokens() {
+  const h = createHarness();
+  h.setResponder((req) => {
+    if (req.path === "/api/usage-stats") {
+      const base = h.summaryBody("gen-1");
+      return {
+        status: 200,
+        body: {
+          ...base,
+          sessionCount: 12_345,
+          messageCount: 678_901,
+          summary: { ...base.summary, totalTokens: 44_882_000_000, peakDayTokens: 22_341_000_000 },
+          grandTotal: 22_576_750_000,
+          topModel: { name: "model-a", color: "#1D5FD0", tokens: 16_669_000_000, percent: 74 },
+          totals: LARGE_TOTALS,
+          days: LARGE_DAYS,
+          warnings: [],
+        },
+      };
+    }
+    if (req.path === "/api/usage-stats/detail") {
+      return {
+        status: 200,
+        body: {
+          ok: true, generation: "gen-1", model: "model-a", from: "2026-11-20", to: "2026-11-22",
+          projects: [{ key: paths.ALPHA, label: "app", cwd: "C:\\work\\alpha\\app", total: 18_669_000_000, input: 10_000_000_000, output: 1_000_000_000, cacheRead: 7_000_000_000, cacheWrite: 669_000_000, sessionCount: 12_345 }],
+        },
+      };
+    }
+    if (req.path === "/api/usage-stats/detail/sessions") {
+      return {
+        status: 200,
+        body: {
+          ok: true, generation: "gen-1", nextOffset: null, titles: {},
+          sessions: [{ id: "sess-large", label: "大用量会话", last: 0, total: 12_340_000, input: 2_340_000, output: 1_230_000, cacheRead: 6_890_000, cacheWrite: 1_880_000, projectKey: paths.ALPHA }],
+        },
+      };
+    }
+    return null;
+  });
+  await h.mount();
+  await h.click("全部");
+  return h;
+}
+
+function metricWithLabel(h, label) {
+  return h.nodesOfClass("ust-metric").find((node) => h.textOf(node).includes(label));
+}
+
+function assertNoRawLargeTokenOutput(h) {
+  const rendered = h.nodeList.flatMap((node) => [
+    h.textOf(node), node.props.title, node.props["aria-label"], node.props["aria-description"], node.props["aria-valuetext"],
+  ]).filter((value) => typeof value === "string").join("\n");
+  for (const raw of LARGE_RAW_VALUES) assert.ok(!rendered.includes(raw), "渲染文本/title/aria 不含原始大数 " + raw);
+}
+
+async function enterTokenTarget(h, node, eventName, event = {}) {
+  assert.ok(node && typeof node.props[eventName] === "function", "token 图表目标存在且可交互");
+  node.props[eventName]({ clientX: 1000, clientY: 100, preventDefault() {}, stopPropagation() {}, ...event });
+  await h.flush();
+}
+
+async function hoverHeatmapMatch(h, predicate) {
+  const seen = [];
+  for (const cell of h.nodesOfClass("ust-hitcell")) {
+    await enterTokenTarget(h, cell, "onMouseEnter");
+    const title = h.findByClass("ust-tip-title");
+    const body = h.findByClass("ust-tip-body");
+    if (title && body) {
+      const pair = [h.textOf(title), h.textOf(body)];
+      seen.push(pair);
+      if (predicate(...pair)) return;
+    }
+  }
+  assert.fail("未找到目标热力图提示格：" + JSON.stringify(seen.slice(-5)));
+}
+
+test("testLargeTokenSummaryWindowAndDailyAverageMetricsUseCompactValues", async () => {
+  const h = await bootLargeTokens();
+  const expected = [
+    ["累计 Token", "448.82亿", "448.82亿"],
+    ["单日峰值", "223.41亿", "历史最高一天"],
+    ["窗口 Token", "225.77亿", "225.77亿"],
+    ["日均", "75.26亿", "按活跃天平均"],
+    ["会话累计", "12,345", "全部历史"],
+    ["消息累计", "678,901", "全部历史"],
+  ];
+  for (const [label, value, sub] of expected) {
+    const metric = metricWithLabel(h, label);
+    assert.ok(metric, "存在指标 " + label);
+    assert.equal(h.textOf(h.findIn(metric, (node) => h.hasClass(node, "ust-metric-value"))), value, label + " 主值");
+    assert.equal(h.textOf(h.findIn(metric, (node) => h.hasClass(node, "ust-metric-sub"))), sub, label + " 副值");
+  }
+  assertNoRawLargeTokenOutput(h);
+});
+
+test("testLargeTokenHeatmapTooltipsPeakAndCumulativeValuesUseCompactValues", async () => {
+  const h = await bootLargeTokens();
+  assert.deepEqual(h.nodesOfClass("ust-callout").map((node) => h.textOf(node)), ["峰值 223.41亿", "223.41亿"], "热力图和趋势峰值标注使用紧凑值");
+
+  await hoverHeatmapMatch(h, (title) => title === "11 月 20 日");
+  assert.equal(h.textOf(h.findByClass("ust-tip-body")), "1234万 tokens · 3 轮", "每日热力图提示");
+  await hoverHeatmapMatch(h, (title) => title === "11 月 21 日");
+  assert.equal(h.textOf(h.findByClass("ust-tip-body")), "2.23亿 tokens · 3 轮", "另一日热力图提示");
+
+  await h.click("累计");
+  await hoverHeatmapMatch(h, (title) => title === "11 月 21 日");
+  assert.equal(h.textOf(h.findByClass("ust-tip-body")), "累计 2.36亿 tokens", "累计热力图提示");
+
+  await h.click("每周");
+  await hoverHeatmapMatch(h, (title) => title === "11 月 19 日 至 11 月 25 日");
+  assert.equal(h.textOf(h.findByClass("ust-tip-body")), "225.77亿 tokens", "每周热力图提示");
+  assertNoRawLargeTokenOutput(h);
+});
+
+test("testLargeTokenTrendAxisAndSingleCompactTooltipTotalUseCompactValues", async () => {
+  const h = await bootLargeTokens();
+  const trend = h.find((node) => h.hasClass(node, "ust-block") && h.findIn(node, (child) => h.hasClass(child, "ust-legend")));
+  assert.ok(trend, "存在趋势图");
+  assert.ok(h.findIn(trend, (node) => h.hasClass(node, "ust-axis") && h.textOf(node) === "223.41亿"), "Y 轴峰值紧凑");
+
+  const hit = h.find((node) => h.hasClass(node, "ust-hit"));
+  await enterTokenTarget(h, hit, "onMouseMove", {
+    clientX: 10_000,
+    currentTarget: { getBoundingClientRect: () => ({ left: 0 }) },
+  });
+  const bodies = h.nodesOfClass("ust-tip-body");
+  assert.equal(bodies.length, 1, "趋势提示只显示一个总量，不再 raw + compact 重复");
+  assert.equal(h.textOf(bodies[0]), "223.41亿 tokens", "趋势提示总量紧凑且唯一");
+  assert.deepEqual(h.nodesOfClass("ust-tip-val").map((node) => h.textOf(node)), ["165亿", "30亿", "15亿", "6亿", "4亿", "3.41亿"], "趋势各模型行紧凑");
+  assertNoRawLargeTokenOutput(h);
+});
+
+test("testLargeTokenDonutCenterTooltipModelListAndFoldedChildrenUseCompactValues", async () => {
+  const h = await bootLargeTokens();
+  assert.equal(h.textOf(h.findByClass("ust-donut-center")), "225.77亿tokens", "环形图中心紧凑");
+  const modelValues = h.nodesOfClass("ust-model-sub").map((node) => h.textOf(node));
+  assert.deepEqual(modelValues, ["166.69亿", "30.31亿", "15.16亿", "6.07亿", "4.05亿", "3.49亿"], "模型列表紧凑：" + JSON.stringify(modelValues));
+
+  await enterTokenTarget(h, h.find((node) => h.hasClass(node, "ust-hitband")), "onMouseEnter");
+  assert.equal(h.textOf(h.findByClass("ust-tip-body")), "166.69亿 tokens · 73.8%", "环形图提示紧凑且百分比不变");
+
+  await h.key("展开其他 3 个模型", "Enter");
+  assert.deepEqual(h.nodesOfClass("ust-model-child-val").map((node) => h.textOf(node)), ["2.03亿", "1.43亿", "185万"], "展开的折叠子模型紧凑");
+  assertNoRawLargeTokenOutput(h);
+});
+
+test("testLargeTokenProjectSessionTitlesAndExpandedBucketsUseCompactValues", async () => {
+  const h = await bootLargeTokens();
+  await h.click("选择模型 model-a");
+  const project = h.findByAria(projectAria(h, paths.ALPHA));
+  const projectTotal = h.findIn(project, (node) => h.hasClass(node, "ust-drill-total"));
+  assert.equal(h.textOf(projectTotal), "186.69亿 tokens", "项目总量可见文本紧凑");
+  assert.equal(projectTotal.props.title, "186.69亿 tokens", "项目原生 title 紧凑");
+  assert.equal(h.textOf(h.findIn(project, (node) => h.hasClass(node, "ust-drill-count"))), "会话数 12,345", "项目会话计数保持完整格式");
+
+  await h.click(projectAria(h, paths.ALPHA));
+  const sessionRow = h.find((node) => h.hasClass(node, "ust-sess-row"));
+  const sessionTotal = h.findIn(sessionRow, (node) => h.hasClass(node, "ust-sess-total"));
+  assert.equal(h.textOf(sessionTotal), "1234万 tokens", "会话总量可见文本紧凑");
+  assert.equal(sessionTotal.props.title, "1234万 tokens", "会话原生 title 紧凑");
+
+  await h.click("展开会话 大用量会话");
+  const pairs = {};
+  for (const bucket of h.nodesOfClass("ust-bucket")) {
+    pairs[h.textOf(h.findIn(bucket, (node) => h.hasClass(node, "ust-bucket-lab")))] =
+      h.textOf(h.findIn(bucket, (node) => h.hasClass(node, "ust-bucket-val")));
+  }
+  assert.deepEqual(pairs, { 输入: "234万", 输出: "123万", 缓存读: "689万", 缓存写: "188万", 缓存命中: "62.02%" }, "展开桶紧凑且缓存命中率不变");
+  assertNoRawLargeTokenOutput(h);
 });
 
 // ── 运行 ────────────────────────────────────────────────────
