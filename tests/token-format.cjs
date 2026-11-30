@@ -100,3 +100,31 @@ assert.deepEqual(callArguments("fmtFull").sort(), [
 	"row.sessionCount",
 ].sort(), "fmtFull is reserved for session/message counts, never token quantities");
 console.log("ok  token display source audit — fmtLarge removed; fmtFull limited to counts");
+
+// The compact peak can be much wider than the old raw-number label. Keep its
+// anchored box inside even the smallest trend SVG at both layout branches.
+// Tabbit measured 223.41亿 at 44.23px in the installed 11px font; 53px leaves
+// a conservative cross-platform budget without requiring a browser in Node.
+const peakAxis = /\belement\("text",\s*\{\s*key:\s*"t0",\s*className:\s*"ust-axis",\s*x:\s*([^,]+),\s*y:\s*([^,]+),\s*textAnchor:\s*"([^"]+)"\s*\},\s*fmtTokens\(peakTotal\)\)/.exec(source);
+assert.ok(peakAxis, "trend peak axis uses the compact formatter");
+const padding = /const PAD_L = narrow \? ([\d.]+) : ([\d.]+), PAD_R = narrow \? ([\d.]+) : ([\d.]+), PAD_T = ([\d.]+), PAD_B = ([\d.]+);/.exec(source);
+assert.ok(padding, "trend layout exposes narrow/wide padding");
+const estimatedPeakLabelWidth = 53;
+for (const narrow of [false, true]) {
+	const PAD_L = Number(narrow ? padding[1] : padding[2]);
+	const PAD_R = Number(narrow ? padding[3] : padding[4]);
+	const PAD_T = Number(padding[5]);
+	const PAD_B = Number(padding[6]);
+	const scope = { narrow, PAD_L, PAD_R, PAD_T, PAD_B, topY: PAD_T };
+	const x = vm.runInNewContext("(" + peakAxis[1] + ")", scope);
+	const y = vm.runInNewContext("(" + peakAxis[2] + ")", scope);
+	const anchor = peakAxis[3];
+	const left = anchor === "end" ? x - estimatedPeakLabelWidth : x;
+	const right = anchor === "end" ? x : x + estimatedPeakLabelWidth;
+	const minSvgWidth = PAD_L + 80 + PAD_R; // plotW has an 80px floor
+	const minSvgHeight = PAD_T + 80 + PAD_B;
+	assert.ok(left >= 0 && right <= minSvgWidth && y >= 0 && y <= minSvgHeight,
+		`compact peak axis fits ${narrow ? "narrow" : "wide"} SVG: ` +
+		`x=[${left},${right}] within [0,${minSvgWidth}], y=${y} within [0,${minSvgHeight}]`);
+}
+console.log("ok  compact peak axis geometry — narrow and wide layouts fit");

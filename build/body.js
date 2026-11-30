@@ -620,7 +620,7 @@ window.__ModuleLoader__.load({
 			const grid = [
 				element("line", { key: "g0", className: "ust-grid", x1: PAD_L, y1: topY, x2: PAD_L + plotW, y2: topY }),
 				element("line", { key: "g1", className: "ust-baseline", x1: PAD_L, y1: baseY, x2: PAD_L + plotW, y2: baseY }),
-				element("text", { key: "t0", className: "ust-axis", x: PAD_L - 7, y: topY + 4, textAnchor: "end" }, fmtTokens(peakTotal)),
+				element("text", { key: "t0", className: "ust-axis", x: PAD_L, y: PAD_T - 6, textAnchor: "start" }, fmtTokens(peakTotal)),
 				element("text", { key: "t1", className: "ust-axis", x: PAD_L - 7, y: baseY + 4, textAnchor: "end" }, "0"),
 			];
 
