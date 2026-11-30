@@ -326,53 +326,18 @@ test("testSessionNamePrefersDshTitleAndFallsBackToLabelOrId", async () => {
   assert.equal(h.textOf(h.findByAria("复制会话 ID sess-b1")), "beta 会话", "兼容没有 titles 映射的旧会话标签");
 });
 
-test("testSessionNameTooltipOpensOnHoverAndFocusAndDismissesSafely", async () => {
+test("testSessionNameHasNoHoverOrFocusTooltip", async () => {
   const h = await boot();
   await openAlphaSessions(h);
   const action = "复制会话 ID sess-2";
-
-  await h.hover(action);
-  let tip = h.findByClass("ust-sess-tip");
-  assert.ok(tip, "悬停显示会话提示");
-  assert.equal(tip.props.role, "tooltip", "提示使用 tooltip 语义");
-  assert.ok(h.textOf(tip).includes("重构明细接口：稳定会话标题"), "提示包含标题");
-  assert.ok(h.textOf(tip).includes("sess-2"), "提示包含完整稳定 ID");
-  assert.equal(h.findByAria(action).props["aria-describedby"], tip.props.id, "按钮与提示通过 aria-describedby 关联");
-
-  await h.blur(action);
-  assert.equal(h.findByClass("ust-sess-tip"), null, "失焦隐藏提示");
-
-  await h.focus(action);
-  tip = h.findByClass("ust-sess-tip");
-  assert.ok(tip, "键盘聚焦显示提示");
-  await h.key(action, "Escape");
-  assert.equal(h.findByClass("ust-sess-tip"), null, "Escape 隐藏提示");
-
-  await h.hover(action);
-  await h.leave(action);
-  assert.equal(h.findByClass("ust-sess-tip"), null, "鼠标离开组合区域隐藏提示");
-});
-
-test("testSessionTooltipStaysOpenWhenPointerMovesFromNameToTooltip", async () => {
-  const h = await boot();
-  await openAlphaSessions(h);
-  const action = "复制会话 ID sess-2";
-
-  await h.hover(action);
   const button = h.findByAria(action);
-  if (typeof button.props.onMouseLeave === "function") button.props.onMouseLeave({});
-  await h.flush();
-  assert.ok(h.findByClass("ust-sess-tip"), "从名称移入提示时不应关闭");
 
-  await h.leave(action);
-  assert.equal(h.findByClass("ust-sess-tip"), null, "离开名称与提示的组合区域才关闭");
-});
-
-test("testSessionTooltipStyleAllowsPointerInteraction", () => {
-  const css = fs.readFileSync(path.join(__dirname, "..", "build", "panel.css"), "utf8");
-  const rule = /\.ust-sess-tip\s*\{([^}]*)\}/.exec(css);
-  assert.ok(rule, "存在会话提示样式");
-  assert.ok(!/pointer-events\s*:\s*none/.test(rule[1]), "提示允许指针交互");
+  assert.ok(button, "会话名称仍是复制按钮");
+  assert.equal(h.findByClass("ust-sess-tip"), null, "不渲染会话浮层");
+  assert.equal(button.props["aria-describedby"], undefined, "名称不再关联 tooltip");
+  assert.equal(button.props.onMouseEnter, undefined, "名称没有悬停处理函数");
+  assert.equal(button.props.onFocus, undefined, "名称没有聚焦浮层处理函数");
+  assert.equal(button.props.onBlur, undefined, "名称没有失焦浮层处理函数");
 });
 
 test("testSessionNameCopiesExactIdShowsTimedStatusAndKeepsDetailsIndependent", async () => {
@@ -380,14 +345,13 @@ test("testSessionNameCopiesExactIdShowsTimedStatusAndKeepsDetailsIndependent", a
   await openAlphaSessions(h);
   const action = "复制会话 ID sess-2";
 
-  await h.hover(action);
   await h.click(action);
   assert.deepEqual(h.copiedText, ["sess-2"], "复制的是稳定 ID，而不是标题或旧标签");
-  assert.equal(h.findByClass("ust-sess-tip"), null, "复制成功后关闭提示");
+  assert.equal(h.findByClass("ust-sess-tip"), null, "名称没有浮层");
   const copied = h.findByClass("ust-sess-copied");
   assert.ok(copied, "复制成功后显示行内状态");
   assert.equal(copied.props.role, "status", "复制状态使用 status 语义");
-  assert.equal(h.textOf(copied), "已复制");
+  assert.equal(h.textOf(copied), "已复制会话ID");
 
   await h.click("展开会话 sess-1");
   const buckets = h.nodesOfClass("ust-bucket");
@@ -412,11 +376,10 @@ test("testSessionNameClipboardApiRejectionAndFallbackFailureNeverShowSuccess", a
   await openAlphaSessions(h);
   const action = "复制会话 ID sess-2";
 
-  await h.hover(action);
   await h.click(action);
   assert.deepEqual(h.copiedText, [], "拒绝时没有记录成功写入");
-  assert.equal(h.findByClass("ust-sess-copied"), null, "拒绝时不显示已复制");
-  assert.ok(h.findByClass("ust-sess-tip"), "失败不伪装成成功，提示仍可继续查看");
+  assert.equal(h.findByClass("ust-sess-copied"), null, "拒绝时不显示已复制会话ID");
+  assert.equal(h.findByClass("ust-sess-tip"), null, "失败时也不显示浮层");
 });
 
 test("testSessionNameUsesTextareaFallbackAfterClipboardApiRejection", async () => {
@@ -426,11 +389,10 @@ test("testSessionNameUsesTextareaFallbackAfterClipboardApiRejection", async () =
   await openAlphaSessions(h);
   const action = "复制会话 ID sess-2";
 
-  await h.hover(action);
   await h.click(action);
   assert.deepEqual(h.copiedText, ["sess-2"], "API 拒绝后继续尝试 textarea 回退");
-  assert.equal(h.textOf(h.findByClass("ust-sess-copied")), "已复制", "回退成功后才显示状态");
-  assert.equal(h.findByClass("ust-sess-tip"), null, "回退成功同样关闭提示");
+  assert.equal(h.textOf(h.findByClass("ust-sess-copied")), "已复制会话ID", "回退成功后才显示状态");
+  assert.equal(h.findByClass("ust-sess-tip"), null, "回退成功也没有浮层");
 });
 
 test("testSessionNameUsesTextareaFallbackWhenClipboardApiIsUnavailable", async () => {
@@ -440,10 +402,9 @@ test("testSessionNameUsesTextareaFallbackWhenClipboardApiIsUnavailable", async (
   await openAlphaSessions(h);
   const action = "复制会话 ID sess-2";
 
-  await h.hover(action);
   await h.click(action);
   assert.deepEqual(h.copiedText, ["sess-2"], "旧浏览器回退复制完整稳定 ID");
-  assert.equal(h.textOf(h.findByClass("ust-sess-copied")), "已复制", "回退成功后才显示状态");
+  assert.equal(h.textOf(h.findByClass("ust-sess-copied")), "已复制会话ID", "回退成功后才显示状态");
 });
 
 test("testSessionNameTextareaFallbackFailureNeverShowsSuccess", async () => {
@@ -453,10 +414,9 @@ test("testSessionNameTextareaFallbackFailureNeverShowsSuccess", async () => {
   await openAlphaSessions(h);
   const action = "复制会话 ID sess-2";
 
-  await h.hover(action);
   await h.click(action);
   assert.deepEqual(h.copiedText, [], "execCommand 失败时没有记录成功写入");
-  assert.equal(h.findByClass("ust-sess-copied"), null, "回退失败时不显示已复制");
+  assert.equal(h.findByClass("ust-sess-copied"), null, "回退失败时不显示已复制会话ID");
 });
 
 test("testSessionNameRapidCopyIgnoresStaleCompletionAndTimer", async () => {

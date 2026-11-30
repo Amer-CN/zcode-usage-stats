@@ -938,14 +938,12 @@ window.__ModuleLoader__.load({
 			}
 		}
 		function SessionName({ row }) {
-			const [tipOpen, setTipOpen] = react.useState(false);
 			const [copied, setCopied] = react.useState(false);
 			const copyTimer = react.useRef(null);
 			const mounted = react.useRef(false);
 			const copySeq = react.useRef(0);
 			const id = row && typeof row.id === "string" ? row.id : "";
 			const display = row.title || row.label || id || "未知会话";
-			const tipId = "ust-sess-tip-" + (sessionRowKeyOf(row) || "unknown").replace(/[^a-zA-Z0-9_-]/g, "-");
 			react.useEffect(() => {
 				mounted.current = true;
 				return () => {
@@ -962,7 +960,6 @@ window.__ModuleLoader__.load({
 				setCopied(false);
 				const ok = await copyText(id);
 				if (!mounted.current || request !== copySeq.current || !ok) return;
-				setTipOpen(false);
 				setCopied(true);
 				if (copyTimer.current) clearTimeout(copyTimer.current);
 				copyTimer.current = setTimeout(() => {
@@ -970,30 +967,14 @@ window.__ModuleLoader__.load({
 					if (mounted.current && request === copySeq.current) setCopied(false);
 				}, 1600);
 			};
-			return element("span", {
-				className: "ust-sess-name" + (tipOpen ? " is-open" : ""),
-				onMouseEnter: () => setTipOpen(true),
-				onMouseLeave: () => setTipOpen(false),
-			},
+			return element("span", { className: "ust-sess-name" },
 				element("button", {
 					type: "button", className: "ust-sess-label",
 					"aria-label": "复制会话 ID " + (id || display),
-					"aria-describedby": tipOpen ? tipId : undefined,
 					onClick: copy,
-					onFocus: () => setTipOpen(true),
-					onBlur: () => setTipOpen(false),
-					onKeyDown: (e) => {
-						if (e && e.key === "Escape") {
-							e.preventDefault();
-							setTipOpen(false);
-						}
-					},
 				}, display),
 				element("span", { className: "ust-sess-copy-status" },
-					copied ? element("span", { className: "ust-sess-copied", role: "status" }, "已复制") : null),
-				tipOpen ? element("span", { className: "ust-sess-tip", id: tipId, role: "tooltip" },
-					element("span", { className: "ust-sess-tip-title" }, display),
-					element("span", { className: "ust-sess-tip-id" }, id || "未知 ID")) : null,
+					copied ? element("span", { className: "ust-sess-copied", role: "status" }, "已复制会话ID") : null),
 			);
 		}
 
