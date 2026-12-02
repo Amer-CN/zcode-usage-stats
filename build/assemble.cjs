@@ -9,6 +9,8 @@ const safe = css
   .split(BS).join(BS + BS)
   .split('`').join(BS + '`')
   .split('${').join(BS + '${');
-const out = body.replace('__CSS__', safe);
+// 产物跟随检出的换行（Windows autocrlf 下是 CRLF），否则与 lib/client.js 只差换行也会判不一致
+const eol = body.includes('\r\n') ? '\r\n' : '\n';
+const out = body.replace('__CSS__', safe).replace(/\r?\n/g, eol);
 fs.writeFileSync(path.join(__dirname, 'client.new.js'), out, 'utf8');
 console.log('assembled bytes:', out.length);
