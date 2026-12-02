@@ -51,6 +51,13 @@ node tests/session-title-core.cjs >/dev/null 2>&1; chk $? "宿主会话标题提
 echo "=== 9. Token 显示格式 ==="
 node tests/token-format.cjs >/dev/null 2>&1; chk $? "紧凑 Token 格式与显示调用点审计"
 
+echo "=== 10. 模型卡册 ==="
+node tests/tier-core.cjs >/dev/null 2>&1; chk $? "等级门槛 adaptive-v1（归并 / B·d·e / 逐级手动 / 只升不降）"
+node tests/cards-host.cjs >/dev/null 2>&1; chk $? "宿主升级接口 / 并发 / 重启持久化 / 素材白名单 / 信任栅栏"
+node tests/cards-ui.cjs >/dev/null 2>&1; chk $? "卡册页签 / 手动升级 / 失败重试 / 空态 / 旧宿主 / 旧轮询不回退"
+if [ -n "$SKIP_BROWSER" ]; then echo "  SKIP 卡面浏览器验证（SKIP_BROWSER）"; else
+node tests/cards-browser.cjs >/dev/null 2>&1; chk $? "卡面五级 / 320–1280 / 取出与 Escape / 样式隔离 / 卸载释放（Chromium）"; fi
+
 # 收尾：把预览恢复成默认（有新版本）状态，避免验收跑完留下 NO_UPDATE 的产物
 W=410 node tests/harness.cjs >/dev/null 2>&1
 

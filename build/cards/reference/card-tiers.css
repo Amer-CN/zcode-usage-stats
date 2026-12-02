@@ -1,0 +1,141 @@
+/* Tier profiles on the shared final stack. UR keeps v4/v5 untouched; lower
+ * tiers only re-skin leaves, so the 3D chain and plane geometry stay common. */
+
+/* SSR · 史诗: full art behind a gold metal frame. No full spectrum, no crossing.
+ * Same artwork size as UR; it only drops 14px so the headdress clears the inner box. */
+.original-scale-study[data-display-tier="SSR"]{--art-top:12px}
+.original-scale-study[data-display-tier="SSR"] .card-stock{background:linear-gradient(145deg,#211806,#4a3714 48%,#1a1206);box-shadow:0 18px 28px #0007,0 4px 7px #0008,inset 1px 1px 1px #ffe9b055,inset -2px -2px 2px #0c0802aa}
+[data-display-tier="SSR"] .ur-rim,[data-display-tier="SSR"] .ur-foil,[data-display-tier="SSR"] .ur-rim-light{border-width:3.8px}
+[data-display-tier="SSR"] .ur-rim{background:linear-gradient(calc(135deg + var(--px)*40deg),#fff3cf,#b4843a 26%,#ffe7a6 47%,#8c6427 70%,#f6d78e 88%,#a87a34) border-box}
+/* One warm glint travels the rim; the full-spectrum orbit stays UR-only. */
+[data-display-tier="SSR"] .ur-foil{background:conic-gradient(from var(--ur-orbit),#fff0 0deg 296deg,#fff1c400 306deg,#fffbeaee 326deg,#ffe1a0aa 334deg,#fff0 348deg 360deg) border-box;mix-blend-mode:screen;filter:none;animation-duration:9s}
+[data-display-tier="SSR"] .ur-rim-light{background:conic-gradient(from calc(var(--edge) - 38deg),#fff0 0deg 42deg,#fff6dbe6 62deg,#fff0 84deg 218deg,#ffd98f99 240deg,#fff0 263deg 360deg) border-box;opacity:calc(.2 + var(--distance)*.6)}
+[data-display-tier="SSR"] .ur-inner{border-color:#e9cf9480}
+.original-scale-study[data-display-tier="SSR"] .ur-frame-box{border-color:#f2d89cdd;box-shadow:inset 0 0 0 3px #1c13057a,inset 0 0 0 1px #fff2cf60,0 0 0 1px #0a070266}
+.original-scale-study[data-display-tier="SSR"] .ur-art-window{border-color:#ecca8a78;box-shadow:0 0 12px #f0c6751a}
+.original-scale-study[data-display-tier="SSR"] .background-wordmark{color:#efcf8e4c;text-shadow:0 0 8px #e0b26030,0 1px #fff1cc3a}
+/* Gold sunburst and band already exist for SSR in the materials sheet; add the
+ * etched DeepSeek mark in warm gold and a sparse glint field. */
+[data-tier="SSR"] .etched-foil{background:none;mask:none;-webkit-mask:none;opacity:1}
+[data-tier="SSR"] .etched-foil::before{content:"";position:absolute;inset:0;background:linear-gradient(112deg,#f6e2b0,#c9a25a 38%,#fff4d6 55%,#b98d45 80%,#f6e2b0) calc(50% - var(--px)*105%) calc(50% - var(--py)*78%)/225% 225%;mask:var(--model-mark,none) 0 0/174px 152px repeat;-webkit-mask:var(--model-mark,none) 0 0/174px 152px repeat;mix-blend-mode:screen;opacity:calc(.06 + var(--distance)*.09)}
+[data-tier="SSR"] .foil-glints{display:block;opacity:calc(.3 + var(--distance)*.7)}
+/* Pressed gold glitter that slides against the tilt, like the SSR's UR counterpart. */
+[data-tier="SSR"] .foil-glints::after{content:"";position:absolute;inset:0;background-image:radial-gradient(circle,#ffe7a8e0 0 .6px,#fff0 1.7px),radial-gradient(circle,#fff8dcd0 0 .5px,#fff0 1.5px),radial-gradient(circle,#f5cf7ed0 0 .55px,#fff0 1.6px);background-size:79px 71px,113px 97px,151px 131px;background-position:calc(var(--px)*34px) calc(var(--py)*28px),calc(var(--px)*-47px) calc(var(--py)*36px),calc(var(--px)*61px) calc(var(--py)*-43px);opacity:calc(.12 + var(--distance)*.48);pointer-events:none}
+/* Warm satin band plus a pointer glare on the figure; the cold pearl stays UR-only.
+ * The gloss mask already excludes skin and the face. */
+[data-reflect="ready"] [data-display-tier="SSR"] .character-gloss{display:block;background:radial-gradient(circle at var(--mx) calc(var(--my)*.79),rgb(255 246 220/calc(.2 + var(--distance)*.7)) 0%,rgb(255 226 160/calc(var(--distance)*.32)) 13%,#fff0 31%) 0 0/100% 100% no-repeat,linear-gradient(160deg,#fff0 0 46%,#ffe2a07a 48.6%,#fff6dcd6 50%,#f5c77a7a 51.4%,#fff0 54% 100%) 0 calc(-404px + var(--py)*340px + var(--px)*80px)/100% 1208px no-repeat;mix-blend-mode:screen;opacity:calc(.14 + var(--distance)*.5)}
+/* Brighter gold foil on the card body: warm holo grain, band and pointer glare. */
+.original-scale-study[data-display-tier="SSR"] .background-finish .holo-card__sparkle{filter:sepia(1) saturate(2.4) hue-rotate(-8deg) brightness(1.05) contrast(1.4);opacity:calc(.26 + var(--distance)*.44)}
+.original-scale-study[data-display-tier="SSR"] .background-finish .directional-sheen{filter:sepia(.9) saturate(1.7);opacity:calc(.26 + var(--distance)*.46)}
+.original-scale-study[data-display-tier="SSR"] .foil-band{opacity:calc(.1 + var(--distance)*.9)}
+.original-scale-study[data-display-tier="SSR"] .background-finish::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at var(--mx) var(--my),#fff6dc 0%,#ffe3a05c 16%,#fff0 40%);mix-blend-mode:screen;opacity:calc(.05 + var(--distance)*.22);pointer-events:none}
+.original-scale-study[data-display-tier="SSR"] .background-finish::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at var(--mx) var(--my),#fffaf0 0%,#ffe9bf8a 16%,#fff0 40%);mix-blend-mode:overlay;opacity:calc(.22 + var(--distance)*.6);pointer-events:none}
+[data-display-tier="SSR"] .ur-rim-light{opacity:calc(.3 + var(--distance)*.62)}
+.original-scale-study[data-display-tier="SSR"] .archive-grade{background:linear-gradient(145deg,#fff8e2,#e9c072 42%,#a8772e 70%,#ffe6a6)}
+.original-scale-study[data-display-tier="SSR"] .archive-grade::before{background:linear-gradient(155deg,#2b1f0ce8,#4a3512dc 56%,#2a1d0ae8)}
+.original-scale-study[data-display-tier="SSR"] .archive-grade::after{border-color:#fff0c880}
+.original-scale-study[data-display-tier="SSR"] .archive-grade b{font-size:22px;letter-spacing:-.01em;color:#fff3cf;text-shadow:0 0 4px #ffd27a,0 1px 2px #1c1203}
+
+/* N, R and SR use the same full-art geometry as SSR: the figure drops 14px so the
+ * headdress clears the inner box. */
+.original-scale-study:is([data-display-tier="N"],[data-display-tier="R"]){--art-top:12px}
+
+/* Lower tiers are UR minus layers: the same stock, sea, relief, rim, frame lines and
+ * ink as UR (model-card-materials.css shares those rules), with the shine taken away
+ * tier by tier. Only the layers a tier keeps get recoloured here. */
+
+/* Tier colours follow the usual gacha ladder: N grey, R blue, SR violet, SSR gold,
+ * UR full spectrum. Each tier recolours the shared stock, sea and rim. */
+
+/* N · 普通: flat (all planes at Z0, see archive-spine-v5.js), matte and grey. Of UR's
+ * foil only the DeepSeek mark is left, in one muted colour that does not move with
+ * the light; no rim film, rim light, grating, band, grain, sweep or figure gloss. */
+.original-scale-study[data-display-tier="N"]{--mark-foil:#b4bcc2,#b4bcc2}
+.original-scale-study[data-display-tier="N"] .card-stock{background:linear-gradient(145deg,#15181c,#2c3238 48%,#121519);box-shadow:0 18px 28px #0007,0 4px 7px #0008,inset 1px 1px 1px #e4eaee30,inset -2px -2px 2px #050607aa}
+.original-scale-study[data-display-tier="N"] .sea-world{filter:saturate(.1) brightness(.86)}
+.original-scale-study[data-display-tier="N"] .background-wordmark{color:#c4cbd03a;text-shadow:none}
+[data-display-tier="N"] .ur-inner{border-color:#c3c9cd55}
+.original-scale-study[data-display-tier="N"] .ur-art-window{border-color:#c3c9cd55;box-shadow:none}
+.original-scale-study[data-display-tier="N"] .etched-foil::before{opacity:.075}
+.original-scale-study[data-display-tier="N"] .etched-foil::after{opacity:.03}
+.original-scale-study[data-display-tier="N"] :is(.whale-relief,.water-emboss){opacity:.22}
+.original-scale-study[data-display-tier="N"] .sea-world::after{opacity:.7}
+[data-display-tier="N"] .ur-foil,[data-display-tier="N"] .ur-rim-light{display:none}
+/* UR's metal rim without its sheen: one flat grey, so N reads matte next to R's metal. */
+[data-display-tier="N"] .ur-rim{background:#5b6166 border-box}
+.original-scale-study[data-display-tier="N"] .ur-frame-box{border-color:#b9c0c599;box-shadow:inset 0 0 0 3px #0a0b0c78,inset 0 0 0 1px #eef1f330}
+.original-scale-study[data-display-tier="N"] .archive-grade{background:linear-gradient(145deg,#eceeef,#a9adb0 45%,#74797d 72%,#d6d9db)}
+.original-scale-study[data-display-tier="N"] .archive-grade::before{background:linear-gradient(155deg,#1b1e21e8,#2d3236dc 56%,#1a1c1fe8)}
+.original-scale-study[data-display-tier="N"] .archive-grade::after{border-color:#e9ecee70}
+.original-scale-study[data-display-tier="N"] .archive-grade b{color:#f1f3f4;text-shadow:0 1px 2px #08090a}
+
+/* R · 稀有: N plus UR's grating, rim light and figure gloss, all in one clear blue.
+ * The shared teal sea turns azure (SR turns it further, to indigo); blue steel rim
+ * with one light-blue band that slides with the pose. */
+.original-scale-study[data-display-tier="R"]{--mark-foil:#8cc4ff,#3f78d8 40%,#e0eeff 55%,#4f86dc 80%,#8cc4ff;--grating-a:#8cc4ff3d;--grating-b:#8cc4ff33}
+.original-scale-study[data-display-tier="R"] .card-stock{background:linear-gradient(145deg,#06142e,#11336a 48%,#061430);box-shadow:0 18px 28px #0007,0 4px 7px #0008,inset 1px 1px 1px #cfe2ff44,inset -2px -2px 2px #030a1aaa}
+.original-scale-study[data-display-tier="R"] .sea-world{filter:hue-rotate(20deg) saturate(1.25)}
+.original-scale-study[data-display-tier="R"] .background-wordmark{color:#86b8ff50;text-shadow:0 0 8px #4f8cff30,0 1px #dceaff3a}
+[data-display-tier="R"] .ur-rim{background:linear-gradient(calc(135deg + var(--px)*40deg),#eef5ff,#5a83c4 30%,#cddff8 52%,#2a4f8c 76%,#b3cdf2) border-box}
+[data-display-tier="R"] .ur-inner{border-color:#b9d3ff66}
+.original-scale-study[data-display-tier="R"] .ur-frame-box{border-color:#cfe0ffcc;box-shadow:inset 0 0 0 3px #06122a7a,inset 0 0 0 1px #e6efff50,0 0 0 1px #03091a66}
+.original-scale-study[data-display-tier="R"] .ur-art-window{border-color:#a9c8ff70;box-shadow:0 0 12px #4f8cff1a}
+[data-display-tier="R"] .ur-foil{background:linear-gradient(115deg,#fff0 0 38%,#8cc4ff 47%,#eaf3ff 50%,#8cc4ff 53%,#fff0 62% 100%) calc(50% - var(--px)*140%) calc(50% - var(--py)*100%)/300% 300% no-repeat border-box;animation:none;mix-blend-mode:screen;filter:none;opacity:calc(.25 + var(--distance)*.6)}
+[data-display-tier="R"] .ur-rim-light{background:conic-gradient(from calc(var(--edge) - 38deg),#fff0 0deg 42deg,#eef5ffd9 62deg,#fff0 84deg 218deg,#9cc4ff88 240deg,#fff0 263deg 360deg) border-box;opacity:calc(.2 + var(--distance)*.5)}
+.original-scale-study[data-display-tier="R"] .background-finish .holo-card__sparkle,.original-scale-study[data-display-tier="R"] .foil-clip .holo-card__sparkle{filter:grayscale(1) sepia(1) hue-rotate(180deg) saturate(2.2) contrast(1.3)}
+.original-scale-study[data-display-tier="R"] .background-finish .holo-card__sparkle{opacity:calc(.1 + var(--distance)*.22)}
+.original-scale-study[data-display-tier="R"] .background-finish .directional-sheen{filter:grayscale(1) sepia(1) hue-rotate(180deg) saturate(1.8);opacity:calc(.16 + var(--distance)*.34)}
+.original-scale-study[data-display-tier="R"] .background-finish::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at var(--mx) var(--my),#eef5ff 0%,#bcd6ff66 16%,#fff0 36%);mix-blend-mode:overlay;opacity:calc(.1 + var(--distance)*.4);pointer-events:none}
+[data-reflect="ready"] [data-display-tier="R"] .character-gloss{display:block;background:linear-gradient(160deg,#fff0 0 47%,#9cc4ff5c 49%,#eaf3ffa0 50%,#9cc4ff5c 51%,#fff0 53% 100%) 0 calc(-404px + var(--py)*340px + var(--px)*80px)/100% 1208px no-repeat;mix-blend-mode:screen;opacity:calc(.06 + var(--distance)*.3)}
+.original-scale-study[data-display-tier="R"] .archive-grade{background:linear-gradient(145deg,#f1f6ff,#8fb2ec 42%,#3c63a8 70%,#d6e5ff)}
+.original-scale-study[data-display-tier="R"] .archive-grade::before{background:linear-gradient(155deg,#0a1836e8,#15306ae0 56%,#0a1733e8)}
+.original-scale-study[data-display-tier="R"] .archive-grade::after{border-color:#dbe7ff80}
+.original-scale-study[data-display-tier="R"] .archive-grade b{color:#eef4ff;text-shadow:0 0 4px #6fa2ff,0 1px 2px #061230}
+
+/* SR · 超稀有: purple-blue dichroic laser. Cool silver-violet rim whose film turns
+ * from cyan to violet with the pose (no orbit, no glitter), UR's sparse grating
+ * in two colours, deep indigo stock. In grayscale it reads darker and finer than
+ * SSR's bright gold rim and sunburst. */
+.original-scale-study[data-display-tier="SR"]{--art-top:12px}
+.original-scale-study[data-display-tier="SR"] .card-stock{background:linear-gradient(145deg,#0c0f2e,#24235a 48%,#0a0c26);box-shadow:0 18px 28px #0007,0 4px 7px #0008,inset 1px 1px 1px #d9d4ff44,inset -2px -2px 2px #05061aaa}
+[data-display-tier="SR"] .ur-rim,[data-display-tier="SR"] .ur-foil,[data-display-tier="SR"] .ur-rim-light{border-width:3.2px}
+[data-display-tier="SR"] .ur-rim{background:linear-gradient(calc(135deg + var(--px)*40deg),#eef0ff,#6c6fa8 30%,#c9cdf2 52%,#3d3f78 76%,#b4b9ea) border-box}
+/* Dichroic film: two hues that trade places as the card turns. */
+[data-display-tier="SR"] .ur-foil{background:linear-gradient(115deg,#5fe3ff,#8f7bff 30%,#d68bff 50%,#7b8dff 70%,#5fe3ff) calc(50% - var(--px)*120%) calc(50% - var(--py)*90%)/300% 300% border-box;animation:none;mix-blend-mode:screen;filter:none;opacity:calc(.42 + var(--distance)*.45)}
+[data-display-tier="SR"] .ur-rim-light{background:conic-gradient(from calc(var(--edge) - 38deg),#fff0 0deg 42deg,#eef4ffd9 62deg,#fff0 84deg 218deg,#b9a8ff88 240deg,#fff0 263deg 360deg) border-box;opacity:calc(.22 + var(--distance)*.55)}
+[data-display-tier="SR"] .ur-inner{border-color:#c8c6ff66}
+.original-scale-study[data-display-tier="SR"] .ur-frame-box{border-color:#cfd2ffcc;box-shadow:inset 0 0 0 3px #0b0c2a7a,inset 0 0 0 1px #e8e6ff50,0 0 0 1px #05061a66}
+.original-scale-study[data-display-tier="SR"] .ur-art-window{border-color:#b9b4ff70;box-shadow:0 0 12px #8f7bff1a}
+/* Shared teal sea turned indigo and dimmed: SR is the darker, finer card in grayscale. */
+.original-scale-study[data-display-tier="SR"] .sea-world{filter:hue-rotate(42deg) saturate(1.15) brightness(.78)}
+.original-scale-study[data-display-tier="SR"] .background-wordmark{color:#a99cff48;text-shadow:0 0 8px #7b6cff30,0 1px #e6e0ff36}
+/* UR's sparse laser grating, mark foil and mark band, in cyan and violet only,
+ * plus a cyan-violet sweep and a soft glare. */
+.original-scale-study[data-display-tier="SR"]{--mark-foil:#6fdcf0,#8f7bff 40%,#d3b8ff 58%,#6f8dff 80%,#6fdcf0;--grating-a:#7fe0f540;--grating-b:#c3a4ff3a;--band:#7fe0f5b0 48.5%,#c9b8ffa0 50%,#a98cff90 52%}
+.original-scale-study[data-display-tier="SR"] .background-finish .holo-card__sparkle{filter:hue-rotate(210deg) saturate(1.3) contrast(1.25);opacity:calc(.14 + var(--distance)*.3)}
+.original-scale-study[data-display-tier="SR"] .background-finish .directional-sheen{filter:hue-rotate(200deg) saturate(1.2);opacity:calc(.18 + var(--distance)*.36)}
+.original-scale-study[data-display-tier="SR"] .background-finish::before{content:"";position:absolute;inset:0;background:linear-gradient(115deg,#fff0 0 30%,#4fd8ff55 42%,#9a7bff66 52%,#d48bff4d 60%,#fff0 72% 100%) calc(50% - var(--px)*140%) calc(50% - var(--py)*100%)/260% 260% no-repeat;mix-blend-mode:color-dodge;opacity:calc(.18 + var(--distance)*.55);pointer-events:none}
+.original-scale-study[data-display-tier="SR"] .background-finish::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at var(--mx) var(--my),#f2f0ff 0%,#cfc8ff70 16%,#fff0 38%);mix-blend-mode:overlay;opacity:calc(.14 + var(--distance)*.46);pointer-events:none}
+/* A single cool satin band on the figure; the gloss mask keeps skin and face clear. */
+[data-reflect="ready"] [data-display-tier="SR"] .character-gloss{display:block;background:linear-gradient(160deg,#fff0 0 46%,#a9b8ff66 48.6%,#eef0ffb8 50%,#c7a8ff66 51.4%,#fff0 54% 100%) 0 calc(-404px + var(--py)*340px + var(--px)*80px)/100% 1208px no-repeat;mix-blend-mode:screen;opacity:calc(.1 + var(--distance)*.42)}
+.original-scale-study[data-display-tier="SR"] .archive-grade{background:linear-gradient(145deg,#f4f3ff,#a9a6e8 42%,#5e5aa6 70%,#d9d6ff)}
+.original-scale-study[data-display-tier="SR"] .archive-grade::before{background:linear-gradient(155deg,#151438e8,#26245ce0 56%,#141333e8)}
+.original-scale-study[data-display-tier="SR"] .archive-grade::after{border-color:#e4e1ff80}
+.original-scale-study[data-display-tier="SR"] .archive-grade b{font-size:24px;color:#efedff;text-shadow:0 0 4px #9c8cff,0 1px 2px #0a0920}
+
+/* UR shine pass (user asked for a brighter, more "holo" card after final).
+ * Pokemon-holo ingredients: a rainbow sweep that slides against the tilt, a pointer
+ * glare, stronger holo grain and glitter. Leaf layers only; pose variables only. */
+.original-scale-study[data-display-tier="UR"] .background-finish .holo-card__sparkle{opacity:calc(.4 + var(--distance)*.5);filter:brightness(.95) contrast(1.5) saturate(1.3)}
+.original-scale-study[data-display-tier="UR"] .background-finish .directional-sheen{opacity:calc(.32 + var(--distance)*.5)}
+/* Narrow repeating spectrum so several hues show at once, brightest near the light.
+ * One 200% image, centred: the pose shift (at most 110px / 80px) never reaches a tile edge. */
+.original-scale-study[data-display-tier="UR"] .background-finish::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(115deg,#ff5d9150 0,#ffd36b5c 22px,#71e59a5c 44px,#42dceb66 66px,#7d8cff5c 88px,#d27aff50 110px,#ff5d9150 132px) calc(50% + var(--px)*-220px) calc(50% + var(--py)*-160px)/200% 200% no-repeat;mask:radial-gradient(farthest-corner circle at var(--mx) var(--my),#000 0%,#000a 32%,#0002 78%);-webkit-mask:radial-gradient(farthest-corner circle at var(--mx) var(--my),#000 0%,#000a 32%,#0002 78%);mix-blend-mode:color-dodge;opacity:calc(.2 + var(--distance)*.6);pointer-events:none}
+.original-scale-study[data-display-tier="UR"] .background-finish::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at var(--mx) var(--my),#ffffff 0%,#e4f3ff8a 20%,#fff0 52%);mix-blend-mode:overlay;opacity:calc(.26 + var(--distance)*.64);pointer-events:none}
+.original-scale-study[data-display-tier="UR"] .foil-glints{opacity:calc(.45 + var(--distance)*.55)}
+.original-scale-study[data-display-tier="UR"] .foil-glints::after{opacity:calc(.18 + var(--distance)*.55)}
+[data-reflect="ready"] .original-scale-study[data-display-tier="UR"] .character-gloss{background:radial-gradient(circle at var(--mx) calc(var(--my)*.79),rgb(255 255 255/calc(.22 + var(--distance)*.72)) 0%,rgb(214 238 255/calc(var(--distance)*.34)) 13%,#fff0 31%) 0 0/100% 100% no-repeat,linear-gradient(160deg,#fff0 0 46%,#bfeaff8c 48.6%,#fffffff2 50%,#dccfff99 51.4%,#fff0 54% 100%) 0 calc(-404px + var(--py)*340px + var(--px)*80px)/100% 1208px no-repeat;opacity:calc(.24 + var(--distance)*.7)}
+[data-display-tier="UR"] .ur-rim-light{opacity:calc(.34 + var(--distance)*.62)}
+
+/* Tier comparison page. */
+.tier-comparison{grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}

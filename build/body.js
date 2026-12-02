@@ -1187,6 +1187,83 @@ window.__ModuleLoader__.load({
 					element("div", { className: "ust-refresh-sub" }, "当前显示上次结果")));
 		}
 
+		// __CARD_RUNTIME__
+		function CollectibleFace({ card }) {
+			const ref = react.useRef(null);
+			const instance = react.useRef(null);
+			react.useEffect(() => {
+				if (!ref.current) return;
+				instance.current = mountCollectibleCard(ref.current, { family: card.key, tier: card.tier, usage: fmtTokens(card.total) });
+				return () => { instance.current.destroy(); instance.current = null; };
+			}, [card.key, card.tier]);
+			react.useEffect(() => {
+				instance.current?.update({ tier: card.tier, usage: fmtTokens(card.total) });
+			}, [card.total, card.tier]);
+			return element("div", { className: "ust-card-face", ref });
+		}
+		function CardAlbum({ value, onChange }) {
+			const [busy, setBusy] = react.useState(null);
+			const [message, setMessage] = react.useState("");
+			const lock = react.useRef(false);
+			const request = react.useRef(null);
+			react.useEffect(() => () => request.current?.abort(), []);
+			const upgrade = async (card) => {
+				if (lock.current) return;
+				lock.current = true;
+				setBusy(card.key); setMessage("");
+				const controller = new AbortController(); request.current = controller;
+				try {
+					const response = await fetch("/api/usage-stats/cards/upgrade", {
+						method: "POST", credentials: "same-origin", signal: controller.signal,
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ family: card.key, tier: card.next.tier }),
+					});
+					const json = await response.json();
+					if (json.cards) onChange(json.cards);
+					if (!response.ok || !json.ok) throw new Error(json.error === "not-eligible" ? "尚未达到升级条件" : "升级未完成，请刷新后重试");
+					setMessage(card.label + " 已升级至 " + card.next.tier);
+				} catch (error) {
+					if (error.name !== "AbortError") setMessage(error.message);
+				} finally {
+					lock.current = false;
+					if (!controller.signal.aborted) setBusy(null);
+				}
+			};
+			const cards = value?.cards || [];
+			return element("section", { className: "ust-album", id: "ust-album", role: "tabpanel", "aria-labelledby": "ust-tab-album" },
+				element("div", { className: "ust-album-intro" },
+					element("h2", null, "模型卡册"),
+					element("p", null, "每个模型家族从 N 开始。活跃天数和累计用量同时达标后，亲手升一级。已获得的等级不会回退。"),
+					element("p", null, "个人日用量基准：" + fmtTokens(value?.base || 0) + " Token · 卡册按全部历史计算，不受统计日期筛选影响。")),
+				!value ? element("div", { className: "ust-warn" }, "卡册接口尚未加载。若刚更新插件，请重启 DSH 宿主。") : null,
+				value?.error ? element("div", { className: "ust-warn", role: "alert" }, value.error) : null,
+				element("div", { role: "status", "aria-live": "polite" }, message),
+				value && !cards.length ? element("div", { className: "ust-placeholder" }, "开始使用模型后，第一张 N 卡就会出现在这里。") : null,
+				element("div", { className: "ust-album-grid" }, cards.map((card) => element("article", { className: "ust-album-item", key: card.key },
+					card.artwork ? element(CollectibleFace, { card }) : element("div", { className: "ust-card-back", "aria-label": card.label + " 卡面待制作" },
+						element("span", { className: "ust-card-back-grade" }, card.tier),
+						element("strong", null, card.label), element("span", null, "待制作"),
+						element("small", null, "MODEL COLLECTION")),
+					element("div", { className: "ust-card-info" },
+						element("h3", null, card.label, element("span", { className: "ust-card-tier" }, card.tier)),
+						element("p", null, "累计 " + fmtTokens(card.total) + " Token"),
+						card.next ? element("div", { className: "ust-card-progress" },
+							element("p", null, "下一等级 " + card.next.tier),
+							element("label", null, "活跃 " + card.activeDays + " / " + card.next.days + " 天",
+								element("progress", { max: card.next.days, value: Math.min(card.activeDays, card.next.days), "aria-label": "活跃天数" })),
+							element("label", null, "等效 " + card.equivDays.toFixed(1) + " / " + card.next.equiv + " 天",
+								element("progress", { max: card.next.equiv, value: Math.min(card.equivDays, card.next.equiv), "aria-label": "等效天数" })),
+							element("button", { className: "ust-btn" + (card.next.ready ? " ust-btn--primary" : ""),
+								disabled: !!busy || !card.next.ready || !!value.error, onClick: () => upgrade(card) },
+								busy === card.key ? "保存中…" : card.next.ready ? "升级至 " + card.next.tier : "尚未达标"))
+							: element("p", { className: "ust-card-max" }, "UR · 已达到最高等级"))))),
+				element("details", { className: "ust-album-rules" }, element("summary", null, "升级规则 · adaptive-v1"),
+					element("p", null, "基准 B 为全部有用量日子的单日总量中位数。家族某日用量达到 B 的 1% 才记一个活跃日；等效天数 = 家族累计用量 ÷ B。"),
+					element("p", null, "R：7 活跃日 / 5 等效日；SR：15 / 15；SSR：40 / 50；UR：90 / 150。两项同时满足，一次手动升一级。"),
+					element("p", null, "等级保存在当前 profile 的插件状态文件中；状态文件丢失会回到 N，但历史用量仍可用于逐级升级。其他模型卡面待制作，不影响积累和升级。"),
+					element("a", { href: "/api/usage-stats/card-assets/SOURCE.md", target: "_blank", rel: "noopener" }, "人物素材与许可")));
+		}
+
 		// ---------- 主视图 ----------
 		function UsageStatsView() {
 			const [data, setData] = react.useState(null);
@@ -1217,6 +1294,7 @@ window.__ModuleLoader__.load({
 			// 整页宽度实测：≥900px 时趋势图与模型环图左右并排（窄窗口上下堆叠）
 			const [pageRef, pageW] = useMeasure();
 			const version = useVersionInfo();
+			const [pageTab, setPageTab] = react.useState("stats");
 
 			// 新快照发布时同步作废两层明细签名与分页，确保下一轮 effect 不会混用旧代次。
 			const invalidateDetails = react.useCallback((refetch = true) => {
@@ -1272,7 +1350,11 @@ window.__ModuleLoader__.load({
 							const generation = typeof json.generation === "string" ? json.generation : "";
 							if (publishedGenerationRef.current !== null && publishedGenerationRef.current !== generation) invalidateDetails(!detailOwner || detailOwner.live === false);
 							publishedGenerationRef.current = generation;
-							setData(json);
+							// 卡册升级后，较早发出的统计轮询不能把等级回写成旧值。
+							setData((previous) => previous?.cards && json.cards
+								&& (Number(previous.cards.revision) || 0) > (Number(json.cards.revision) || 0)
+								? { ...json, cards: previous.cards }
+								: json);
 							setProgress(null);
 							setError(null);
 						}
@@ -1556,7 +1638,13 @@ window.__ModuleLoader__.load({
 						element("h1", { className: "ust-page-title" }, "使用统计"),
 						element("div", { className: "ust-hero-sub" }, "数据来自本机会话日志，不上传。"),
 					),
-					element("div", { className: "ust-rangebox" },
+					element("div", { className: "ust-page-tabs", role: "tablist", "aria-label": "使用统计视图" },
+						[["stats", "统计"], ["album", "卡册"]].map(([id, label]) => element("button", {
+							key: id, id: "ust-tab-" + id, type: "button", role: "tab", "aria-selected": pageTab === id,
+							"aria-controls": "ust-" + id, className: "ust-tab" + (pageTab === id ? " active" : ""),
+							onClick: () => setPageTab(id),
+						}, label))),
+					pageTab === "stats" ? element("div", { className: "ust-rangebox" },
 						element("div", { className: "ust-tabs", role: "tablist" },
 							RANGES.map((r) => element("span", {
 								key: r.id, role: "tab", "aria-selected": range.id === r.id,
@@ -1586,8 +1674,10 @@ window.__ModuleLoader__.load({
 								}, "应用"),
 							),
 						) : null,
-					),
+					) : null,
 				),
+				pageTab === "album" ? element(CardAlbum, { value: data.cards, onChange: (cards) => setData((previous) => ({ ...previous, cards })) }) : null,
+				pageTab === "stats" ? element("div", { className: "ust-stats-content", id: "ust-stats", role: "tabpanel", "aria-labelledby": "ust-tab-stats" },
 				element(SummaryMetrics, { summary: data.summary }),
 				element("div", { className: "ust-metrics ust-window" },
 					element(Metric, { icon: element(IconToken), label: "窗口 Token", value: fmtTokens(stats.total), sub: fmtTokens(stats.total) }),
@@ -1624,6 +1714,7 @@ window.__ModuleLoader__.load({
 					onRetry: retryDetail,
 					onLoadMore: loadMoreSessions,
 				}) : null,
+				) : null,
 				version && version.updateAvailable && version.latest ? element(UpdateBar, { info: version }) : null,
 				element("div", { className: "ust-footer" },
 					element("div", { className: "ust-meta" },

@@ -1,0 +1,72 @@
+.original-scale-study{--art-left:0px;--art-top:-2px;--art-width:340px;--art-height:604.444444px;--art-clip:inset(0)}
+.original-scale-study:not([data-viewport-rule]){visibility:hidden}
+/* Paint leaves at native density. The former zoom:2 + scale(.5) supersample left a
+   2x texture that the compositor shrinks without mipmaps, so tilted cards aliased. */
+.original-scale-study .raster-face{position:absolute;left:0;top:0;width:340px;height:476px;display:block}
+.original-scale-study .character-render{display:none;filter:none;transform:translateZ(0);will-change:transform}
+.original-scale-study .scene:not(.is-flat) .character-art{isolation:auto;transform-style:preserve-3d}
+.original-scale-study .scene:not(.is-flat) [data-raster-ready="true"]>.character-source{opacity:0;filter:none}
+.original-scale-study .scene:not(.is-flat) [data-raster-ready="true"]>.character-render{display:block}
+.original-scale-study .scene:not(.is-flat) :is(.archive-brand,.archive-reading-label,.archive-foot){text-shadow:0 .7px .3px #020c20,calc(var(--px)*-2px) calc(2px - var(--py)*2px) 2px #010b20b8}
+.original-scale-study .background-wordmark{position:absolute;left:12px;top:103px;z-index:1;display:flex;flex-direction:column;font:700 92px/.82 var(--display);letter-spacing:.02em;color:#75ccef68;text-shadow:0 0 8px #54b9dc36,0 1px #d6f7ff42;mix-blend-mode:screen;pointer-events:none}
+.original-scale-study .background-wordmark span{display:block}
+.original-scale-study .archive-name{left:18px;right:auto;top:300px;writing-mode:horizontal-tb;font-size:34px;line-height:1;letter-spacing:.06em;color:#f2f7ff;text-shadow:0 1px 3px #021426,0 0 7px #69d9ff66}
+.original-scale-study .archive-name::after{display:none}
+.original-scale-study .ur-frame-box{position:absolute;inset:10px;border:1.2px solid #d9f5ffdd;border-radius:9px;box-shadow:inset 0 0 0 3px #0e203578,inset 0 0 0 1px #f2ffff60;pointer-events:none}
+.original-scale-study .ur-art-window{position:absolute;inset:64px 18px 93px;border:1px solid #c8e7f080;border-radius:34px 4px 34px 4px;box-shadow:0 0 12px #72cbe51c;pointer-events:none}
+.original-scale-study .archive-grade{top:21px;right:20px;width:57px;height:60px;display:grid;place-items:center;gap:0;color:#fff4d2;background:linear-gradient(145deg,#effcff,#9dd8e6 43%,#b88cdf 72%,#ffe3ad);clip-path:polygon(13% 0,87% 0,100% 14%,100% 81%,50% 100%,0 81%,0 14%);filter:drop-shadow(0 2px 3px #06152eaa);isolation:isolate}
+.original-scale-study .archive-grade::before{content:"";position:absolute;inset:2px;background:linear-gradient(155deg,#172c46e8,#1c4c63dc 56%,#362d61e8);clip-path:inherit;z-index:-1}
+.original-scale-study .archive-grade::after{content:"";position:absolute;inset:5px;border:1px solid #eaffff80;clip-path:inherit;pointer-events:none}
+.original-scale-study .archive-grade b{font-size:32px;color:#fff8db;text-shadow:0 0 4px #8eeeff,0 1px 2px #06152e}
+.original-scale-study .archive-reading{left:29px;right:29px;top:397px;padding:0;border:0;gap:10px;text-shadow:0 1px 2px #041628,0 -1px 1px #041628}
+.original-scale-study .archive-reading-label{font-weight:700;color:#f4fbff;gap:0;text-shadow:0 1px 2px #041628,-.5px 0 1px #041628}
+.original-scale-study .archive-reading>strong{color:#fff3c7;font-size:35px;text-shadow:0 1px 2px #041628,-.5px 0 1px #041628}
+.original-scale-study .archive-unit{color:#ffffff;text-shadow:0 1px 2px #041628}
+.original-scale-study .archive-foot{left:29px;right:29px;bottom:23px;color:#f0fbff;font-size:12px;font-weight:600;text-shadow:0 1px 2px #041628,0 0 3px #041628}
+.original-scale-study .archive-foot [data-critical="sample"]{color:#eff8ff}
+.original-scale-study .archive-foot [data-critical="serial"]{color:#d9f5ff}
+@media(max-width:389px){.original-scale-study .archive-reading-label{font-size:12.5px}.original-scale-study .archive-reading>strong{font-size:32px}.original-scale-study .archive-foot{font-size:12.5px}}
+.original-scale-study.is-offscreen .energy-motes,.original-scale-study.is-offscreen .ur-foil,.original-scale-study.is-document-hidden .energy-motes,.original-scale-study.is-document-hidden .ur-foil{animation-play-state:paused}
+.study-header{margin-bottom:20px;padding-bottom:21px;border-bottom:1px solid var(--rule)}
+.study-header h1{font-size:25px;font-weight:550;line-height:1.4;letter-spacing:.02em;margin:0;text-wrap:balance}
+.study-header p{font-size:13px;line-height:1.8;color:var(--muted);margin:9px 0 0;max-width:62em;text-wrap:pretty}
+.study-page{max-width:1060px;margin:auto;padding:30px 36px 24px}
+.full-art-comparison{display:grid;grid-template-columns:minmax(0,1fr);gap:32px;align-items:start}
+.surface-study{min-width:0;margin:0}
+.surface-study .archive-stage{min-height:0;padding:31px 30px 37px}
+.surface-study .archive-stage::after{bottom:20px;width:210px;height:17px}
+.surface-study .card-controller{touch-action:pan-y;cursor:pointer}
+.surface-study .card-controller.dragging{cursor:grabbing}
+.surface-study figcaption{max-width:340px;margin:auto;padding-top:7px}
+.surface-study figcaption h2{font-size:17px;font-weight:550;line-height:1.45;letter-spacing:.02em;margin:0 0 7px;text-wrap:balance}
+.surface-study figcaption p{font-size:12px;line-height:1.8;color:var(--muted);margin:0;text-wrap:pretty}
+.study-footer{border-top:1px solid var(--rule);margin-top:26px;padding-top:13px;font-size:11px;line-height:1.8;color:var(--muted)}
+.study-footer p{margin:3px 0;text-wrap:pretty}
+.study-footer a{color:inherit;text-decoration-color:var(--rule);text-underline-offset:4px}
+@media(max-width:900px){.study-page{padding:26px 28px 22px}.full-art-comparison{gap:16px}.surface-study .archive-stage{padding-inline:18px}}
+@media(max-width:700px){.study-page{padding:22px 20px}.study-header h1{font-size:21px}.study-header p{font-size:12px}.full-art-comparison{grid-template-columns:minmax(0,1fr);gap:27px}.surface-study .archive-stage{padding:27px 18px 33px}.surface-study figcaption{padding-top:3px}.study-footer{margin-top:25px}}
+@media(max-width:389px){.study-page{padding-inline:16px}.surface-study .archive-stage{padding-inline:12px}}
+@media(prefers-reduced-motion:reduce){.card-presenter,.card-popover-rotation{transition:none!important}}
+/* The presenter moves the complete card without entering the plane projection. The
+   base card remains the list placeholder, so opening one card never reflows siblings.
+   Transitions are set inline only while opening/closing, never as an idle default. */
+.card-presenter{position:absolute;left:0;top:0;width:100%;height:100%;transform-origin:50% 50%;transform-style:preserve-3d;z-index:0;pointer-events:none}
+.card-popover-rotation{position:absolute;inset:0;transform-origin:50% 50%;transform-style:preserve-3d;pointer-events:none}
+/* Only the tilted card is a hit target: the flat .card-scale box ties with it at z=0 and steals clicks. */
+.card-presenter>.card-popover-rotation>.card-scale{pointer-events:none}
+.card-presenter .card-controller{pointer-events:auto}
+.card-size.is-popover{z-index:50}
+/* No will-change on the presenter: Chromium rasters a transform animation at its
+   largest scale, while will-change pins the start scale and magnifies a 1x bitmap. */
+.card-size.is-popover .card-presenter{z-index:60}
+/* Real layout size instead of a transform scale: a tilted (perspective) layer is
+   rastered at device scale, so only real CSS size keeps it sharp. card-comparison.js
+   sets --card-zoom while a popover is settled. */
+.original-scale-study .card-scale{transform:none;zoom:var(--card-zoom,var(--card-scale,1))}
+.card-size.is-closing .card-presenter{z-index:60}
+.card-size.is-popover .card-controller{cursor:pointer}
+.card-size.is-popover .card-controller.dragging{cursor:grabbing}
+body.has-popover .surface-study:not(.is-active){opacity:.46;transition:opacity 240ms ease}
+body:not(.has-popover) .surface-study{transition:opacity 240ms ease}
+.card-popover-rotation::after{content:"";position:absolute;inset:0;border:4px solid #7d9db2;border-radius:17px;background:url('deepseek-fish-logo.svg') center/42% auto no-repeat,radial-gradient(ellipse at 50% 42%,#265678,#091d31 72%);box-shadow:inset 0 0 0 7px #10283e,inset 0 0 0 8px #a2bfd680;transform:rotateY(180deg) translateZ(4px);backface-visibility:hidden;pointer-events:none}
+.card-size.is-popover .scene,.card-size.is-popover .scene *{backface-visibility:hidden}

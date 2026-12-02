@@ -1,7 +1,8 @@
 const fs = require('fs');
 const path = require('path');
-const body = fs.readFileSync(path.join(__dirname, 'body.js'), 'utf8');
-const css = fs.readFileSync(path.join(__dirname, 'panel.css'), 'utf8');
+const cards = require('./cards/build.cjs').buildCards();
+const body = fs.readFileSync(path.join(__dirname, 'body.js'), 'utf8').replace('// __CARD_RUNTIME__', cards.runtime);
+const css = fs.readFileSync(path.join(__dirname, 'panel.css'), 'utf8') + '\n' + cards.css;
 if (!body.includes('__CSS__')) { console.error('no placeholder'); process.exit(1); }
 const BS = String.fromCharCode(92); // backslash
 const safe = css

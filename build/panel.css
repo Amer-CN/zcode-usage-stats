@@ -635,3 +635,33 @@ body[data-ds-dark-theme] .ust-model-bar { opacity: .13; }
 	.ust-hero-sub { font-size: 11.5px; }
 }
 
+/* 模型卡册：卡面保留定版材质，外围沿用宿主工作台主题。 */
+.ust-page-tabs { display: flex; gap: 4px; align-items: center; }
+.ust-page-tabs .ust-tab { border: 1px solid var(--rule); min-height: 40px; padding: 8px 18px; cursor: pointer; font: inherit; }
+.ust-page-tabs .ust-tab:not(.active) { background: var(--surface); color: var(--muted); }
+.ust-stats-content { display: contents; }
+.ust-album { min-width: 0; }
+.ust-album-intro h2 { font-size: 22px; margin: 0 0 8px; }
+.ust-album-intro p { color: var(--muted); margin: 6px 0; line-height: 1.7; }
+.ust-album-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 24px; margin-top: 24px; align-items: start; }
+.ust-album-item { min-width: 0; border: 1px solid var(--rule); border-radius: 16px; background: var(--surface); }
+.ust-album-item:has(.is-popover) { position: relative; z-index: 70; }
+.ust-card-face { min-width: 0; }
+.ust-card-back { position: relative; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 16px; aspect-ratio: 340/476; width: calc(100% - 36px); max-width: 280px; margin: 24px auto 32px; border: 5px double var(--rule); border-radius: 16px; background: repeating-linear-gradient(45deg, transparent 0 14px, var(--hover) 14px 15px), var(--bg); color: var(--muted); }
+.ust-card-back strong { color: var(--ink); font-size: 26px; overflow-wrap: anywhere; max-width: 90%; text-align: center; }
+.ust-card-back small { font-size: 10px; letter-spacing: .15em; }
+.ust-card-back-grade { position: absolute; top: 16px; right: 16px; font-weight: 700; }
+.ust-card-info { padding: 0 20px 20px; }
+.ust-card-info h3 { display: flex; justify-content: space-between; gap: 8px; font-size: 17px; margin: 0; }
+.ust-card-info p { color: var(--muted); margin: 8px 0; }
+.ust-card-tier { color: var(--accent); }
+.ust-card-progress { border-top: 1px solid var(--rule); margin-top: 16px; padding-top: 8px; }
+.ust-card-progress label { display: block; color: var(--muted); margin: 10px 0; font-size: 12px; }
+.ust-card-progress progress { display: block; width: 100%; height: 6px; margin-top: 6px; accent-color: var(--accent); }
+.ust-card-progress .ust-btn { width: 100%; margin-top: 8px; min-height: 40px; }
+.ust-card-max { padding: 16px 0; }
+.ust-album-rules { border-top: 1px solid var(--rule); padding-top: 20px; margin-top: 32px; color: var(--muted); line-height: 1.8; }
+.ust-album-rules summary { cursor: pointer; color: var(--ink); }
+.ust-album-rules a { color: var(--accent); }
+
+
