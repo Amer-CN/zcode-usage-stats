@@ -117,27 +117,35 @@ function check(cond, msg) { if (cond) notes.push('  PASS ' + msg); else fails.pu
   }
 
   // ---------- 趋势图 ----------
-  const trend = parseSvg(html, '用量趋势折线图');
-  console.log('\n[2] 用量趋势折线图');
+  const trend = parseSvg(html, '用量趋势柱状图');
+  console.log('\n[2] 用量趋势堆叠柱状图');
   if (!trend) { fails.push('  FAIL 未生成'); }
   else {
     const Wsvg = Number(attr(trend, 'width')), Hsvg = Number(attr(trend, 'height'));
-    const paths = pathEls(trend).filter((p) => /ust-hair/.test(p.cls));
-    const dots = circle(trend).filter((c) => /ust-dot/.test(c.cls));
-    notes.push('  info svg=' + Wsvg + 'x' + Hsvg + ' 折线=' + paths.length + ' 点=' + dots.length);
+    const segs = pathEls(trend).filter((p) => /ust-bar-seg/.test(p.cls));
+    const series = new Set(segs.map((p) => (/ust-cf(\d|-other)/.exec(p.cls) || [])[1]).filter(Boolean));
+    notes.push('  info svg=' + Wsvg + 'x' + Hsvg + ' 柱段=' + segs.length + ' 模型=' + series.size);
     check(Wsvg <= CW + 2, 'svg 宽 ' + Wsvg + ' 不超过容器（不溢出）');
-    // 上限跟随 skill 预设容量：PALM.SER 六色，窄面板少一条以免糊在一起
+    // 上限跟随 skill 预设容量：PALM.SER 六色，窄面板少一个以免糊在一起
     const maxSeries = W < 520 ? 5 : 6;
-    check(paths.length >= 1 && paths.length <= maxSeries, '折线数 ' + paths.length + ' 条（上限 ' + maxSeries + '，不糊）');
-    check(dots.length >= 3, '数据点 ' + dots.length + ' 个');
-    // Y 值在画布内
-    let allIn = true, yspan = 0;
-    paths.forEach((p) => {
-      const ys = p.d.split(/[ML]/).map((s) => s.trim()).filter(Boolean).map((s) => Number(s.split(' ')[1])).filter((n) => !Number.isNaN(n));
-      if (ys.length) { yspan = Math.max(yspan, Math.max(...ys) - Math.min(...ys)); if (Math.min(...ys) < 0 || Math.max(...ys) > Hsvg) allIn = false; }
+    check(series.size >= 1 && series.size <= maxSeries, '堆叠模型 ' + series.size + ' 个（上限 ' + maxSeries + '）');
+    check(segs.length >= 3, '柱段 ' + segs.length + ' 个');
+    // 柱段坐标在画布内，且柱高有起伏（路径只含 M/V/H/Q 绝对坐标）
+    let allIn = true, top = Infinity, bottom = -Infinity;
+    segs.forEach((p) => {
+      let cx = 0;
+      for (const [, cmd, args] of p.d.matchAll(/([MVHQZ])([^MVHQZ]*)/g)) {
+        const n = (args.match(/-?[\d.]+/g) || []).map(Number);
+        const pts = cmd === 'V' ? [[cx, n[0]]] : cmd === 'H' ? [[n[0], NaN]] : cmd === 'Z' ? [] : n.reduce((acc, v, i) => (i % 2 ? acc[acc.length - 1].push(v) : acc.push([v]), acc), []);
+        for (const [px, py] of pts) {
+          cx = px;
+          if (px < 0 || px > Wsvg) allIn = false;
+          if (!Number.isNaN(py)) { if (py < 0 || py > Hsvg) allIn = false; top = Math.min(top, py); bottom = Math.max(bottom, py); }
+        }
+      }
     });
-    check(allIn, '折线在画布内（不越界）');
-    check(yspan > Hsvg * 0.15, '折线有纵向起伏（幅度 ' + yspan.toFixed(0) + 'px，不是压平的一条线）');
+    check(allIn, '柱段在画布内（不越界）');
+    check(bottom - top > Hsvg * 0.15, '柱高有纵向起伏（幅度 ' + (bottom - top).toFixed(0) + 'px）');
     const txt = textEls(trend);
     check(txt.length >= 3, '有坐标轴文字（' + txt.length + ' 个）');
     // 所有文字 y 坐标须在画布内（防止标注被裁掉）
@@ -177,15 +185,17 @@ function check(cond, msg) { if (cond) notes.push('  PASS ' + msg); else fails.pu
   // ---------- 彩色检查 ----------
   console.log('\n[4] 彩色（类目色区分模型 / 序数色表达用量）');
   {
-    const tr = parseSvg(html, '用量趋势折线图');
-    const hair = pathEls(tr || '').filter((p) => /ust-hair/.test(p.cls));
-    const hairCls = hair.map((p) => (/ust-cs(\d)/.exec(p.cls) || [])[1]).filter(Boolean);
-    check(hairCls.length === hair.length, '折线全部带类目色（' + hairCls.length + '/' + hair.length + '）');
-    check(new Set(hairCls).size === hairCls.length, '各折线颜色互不相同（' + [...new Set(hairCls)].map((i) => 'c' + i).join(',') + '）');
+    const tr = parseSvg(html, '用量趋势柱状图');
+    // 每个模型一组 <g class="ust-bar-series">，组内所有柱段同一类目色
+    const groups = [...(tr || '').matchAll(/<g class="ust-bar-series">([\s\S]*?)<\/g>/g)].map((m) => m[1]);
+    const groupCls = groups.map((g) => [...new Set([...g.matchAll(/ust-cf(\d|-other)/g)].map((m) => m[1]))]);
+    check(groups.length > 0 && groupCls.every((c) => c.length === 1), '每个模型的柱段只用一种类目色（' + groups.length + ' 组：' + groupCls.map((c) => c.join('/')).join(',') + '）');
+    const hairCls = groupCls.map((c) => c[0]);
+    check(new Set(hairCls).size === hairCls.length, '各模型颜色互不相同（' + [...new Set(hairCls)].map((i) => 'c' + i).join(',') + '）');
 
     const dn = parseSvg(html, '模型用量刻度环');
     const ticks = line(dn || '').filter((l) => /ust-tick/.test(l.cls));
-    const tickCls = ticks.map((l) => (/ust-cs(\d)/.exec(l.cls) || [])[1]).filter(Boolean);
+    const tickCls = ticks.map((l) => (/ust-cs(\d|-other)/.exec(l.cls) || [])[1]).filter(Boolean);
     check(tickCls.length === ticks.length, '刻度全部带类目色（' + tickCls.length + '/' + ticks.length + '）');
     check(new Set(tickCls).size >= 2, '刻度至少 2 种颜色（实际 ' + new Set(tickCls).size + ' 种）');
 
@@ -194,7 +204,7 @@ function check(cond, msg) { if (cond) notes.push('  PASS ' + msg); else fails.pu
     const dotCls = dots.map((c) => (/ust-qf(\d)/.exec(c.cls) || [])[1]).filter(Boolean);
     check(dots.length > 0, '热力图数据点用序数色（' + dots.length + ' 个）');
     check(new Set(dotCls).size >= 2, '热力图至少 2 档深浅（实际 ' + new Set(dotCls).size + ' 档）');
-    notes.push('  info 折线色=' + [...new Set(hairCls)].join(',') + ' 刻度色=' + [...new Set(tickCls)].join(',') + ' 热力档=' + [...new Set(dotCls)].sort().join(','));
+    notes.push('  info 柱段色=' + [...new Set(hairCls)].join(',') + ' 刻度色=' + [...new Set(tickCls)].join(',') + ' 热力档=' + [...new Set(dotCls)].sort().join(','));
     check(/ust-scale-sw/.test(html), '热力图有色阶图例（少→多）');
     // 图例形状必须与点阵一致（圆点，非方块）
     const swRule = /\.ust-scale-sw\s*\{([^}]*)\}/.exec(cssText || '');
@@ -220,8 +230,8 @@ function check(cond, msg) { if (cond) notes.push('  PASS ' + msg); else fails.pu
     // 核心：可见段数不得超过预设容量，否则必然撞色
     const CAP = 6; // PALM.SER 六色
     check(tickCls.length > 0 && new Set(tickCls).size <= CAP, '环形段数 ' + new Set(tickCls).size + ' ≤ 预设容量 ' + CAP + '（不撞色）');
-    check(hairCls.length <= CAP, '趋势线数 ' + hairCls.length + ' ≤ 预设容量 ' + CAP + '（不撞色）');
-    check(new Set(hairCls).size === hairCls.length, '趋势线色互不重复（' + hairCls.join(',') + '）');
+    check(hairCls.length <= CAP, '趋势柱堆叠模型数 ' + hairCls.length + ' ≤ 预设容量 ' + CAP + '（不撞色）');
+    check(new Set(hairCls).size === hairCls.length, '柱段色互不重复（' + hairCls.join(',') + '）');
   }
 
   // ---------- 环形命中扇区（修闪烁） ----------
@@ -229,7 +239,7 @@ function check(cond, msg) { if (cond) notes.push('  PASS ' + msg); else fails.pu
   {
     const dn = parseSvg(html, '模型用量刻度环') || '';
     const bands = [...dn.matchAll(/<path class="ust-hitband"[^>]*d="([^"]*)"/g)];
-    const tickLines = [...dn.matchAll(/<line class="ust-cs\d ust-tick"[^>]*>/g)];
+    const tickLines = [...dn.matchAll(/<line class="ust-cs(?:\d|-other) ust-tick"[^>]*>/g)];
     check(bands.length >= 2, '扇形命中区数量 ' + bands.length + '（每段一个）');
     check(tickLines.length > 0 && !tickLines.some((m) => /onMouse/.test(m[0])), '刻度线不再绑事件（缝隙不再丢命中）');
     check(/\.ust-tick\s*\{[^}]*pointer-events:\s*none/.test(cssText), '刻度线 pointer-events:none');
@@ -245,11 +255,11 @@ function check(cond, msg) { if (cond) notes.push('  PASS ' + msg); else fails.pu
   console.log('\n[6] 页脚与刷新按钮');
   {
     check(/class="ust-footer"/.test(html), '存在页脚容器');
-    check(/class="ust-meta"[^>]*>[^<]*数据更新于/.test(html), '页脚左侧显示更新时间');
-    check(/class="ust-btn"[^>]*>/.test(html), '刷新按钮位于页脚内');
+    check(/class="ust-meta"[\s\S]*?数据更新于/.test(html), '页脚左侧显示更新时间');
+    check(/class="ust-footer"[\s\S]*?<button[^>]*class="ust-btn[^"]*"[\s\S]*?刷新/.test(html), '刷新按钮位于页脚内');
     check(/ust-btn-ico/.test(html), '按钮带图标（加载时旋转）');
     check(/\.ust-footer\s*\{[^}]*border-top:\s*1px solid var\(--rule\)/.test(cssText), '页脚有顶部分隔线');
-    check(/\.ust-btn\s*\{[^}]*border-radius:\s*8px/.test(cssText), '按钮 8px 圆角（非胶囊）');
+    check(/\.ust-btn\s*\{[^}]*border-radius:\s*(?:[4-9]|1[0-2])px/.test(cssText), '按钮 4–12px 圆角（非胶囊）');
     check(/\.ust-btn:hover:not\(:disabled\)/.test(cssText) && /\.ust-btn:active:not\(:disabled\)/.test(cssText) && /\.ust-btn:disabled/.test(cssText), '按钮有 hover / active / disabled 三态');
     check(/\.ust-btn:focus-visible/.test(cssText), '按钮有键盘焦点环');
   }

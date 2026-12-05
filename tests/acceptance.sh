@@ -25,8 +25,10 @@ node tests/contrast.cjs >/dev/null 2>&1; chk $? "明暗两套文字对比度"
 node tests/preset-conformance.cjs >/dev/null 2>&1; chk $? "custom 多彩色板（对比度+可分辨度+INK_BOOST）"
 
 echo "=== 5. 彩色断言 ==="
-W=410 node tests/assert.cjs 2>&1 | grep -qE "折线全部带类目色" && W=410 node tests/assert.cjs 2>&1 | grep -qE "全部几何断言通过"
+W=410 node tests/assert.cjs 2>&1 | grep -qE "PASS 每个模型的柱段只用一种类目色" && W=410 node tests/assert.cjs 2>&1 | grep -qE "全部几何断言通过"
 chk $? "类目色接入三图 + 全部几何断言"
+node tests/model-colors.cjs >/dev/null 2>&1; chk $? "同屏 ≤4 色相 + 灰色其他 / 色槽跟模型 / 三处同色 / 图例聚焦"
+node tests/tier-viewer.cjs >/dev/null 2>&1; chk $? "历史卡面查看器 / 已获得等级切换 / 重播入口"
 
 echo "=== 6. 侧栏入口与更新检查契约 ==="
 node tests/slots.cjs >/dev/null 2>&1; chk $? "侧栏入口 / main 整页 / 不再占用设置页"
@@ -45,18 +47,27 @@ if grep -q 'class="ust-update"' tests/preview-dark-410.html; then chk 1 "已是�
 
 echo "=== 8. 纯函数口径与下钻交互 ==="
 node tests/usage-core.cjs >/dev/null 2>&1; chk $? "纯函数 usage-core（解析 / 账本 / 迁移 / 分页）"
-node tests/drilldown-ui.cjs >/dev/null 2>&1; chk $? "模型 → 项目 → 会话 下钻交互"
+node tests/drilldown-ui.cjs >/dev/null 2>&1; chk $? "模型下钻 / 四桶 / 分页 / 快照与逐级返回"
 node tests/session-title-core.cjs >/dev/null 2>&1; chk $? "宿主会话标题提取 / 回退 / 安全路径 / 去重 / 容错"
 
 echo "=== 9. Token 显示格式 ==="
 node tests/token-format.cjs >/dev/null 2>&1; chk $? "紧凑 Token 格式与显示调用点审计"
 
 echo "=== 10. 模型卡册 ==="
+node tests/claude-five-tier.cjs >/dev/null 2>&1; chk $? "Claude 五级定稿 / B 构图 / 素材校验 / 低级留框与 UR 羽化"
 node tests/tier-core.cjs >/dev/null 2>&1; chk $? "等级门槛 adaptive-v1（归并 / B·d·e / 逐级手动 / 只升不降）"
 node tests/cards-host.cjs >/dev/null 2>&1; chk $? "宿主升级接口 / 并发 / 重启持久化 / 素材白名单 / 信任栅栏"
 node tests/cards-ui.cjs >/dev/null 2>&1; chk $? "卡册页签 / 手动升级 / 失败重试 / 空态 / 旧宿主 / 旧轮询不回退"
 if [ -n "$SKIP_BROWSER" ]; then echo "  SKIP 卡面浏览器验证（SKIP_BROWSER）"; else
 node tests/cards-browser.cjs >/dev/null 2>&1; chk $? "卡面五级 / 320–1280 / 取出与 Escape / 样式隔离 / 卸载释放（Chromium）"; fi
+
+echo "=== 11. 前端界面与真实 React 验收 ==="
+node tests/frontend-ui.cjs >/dev/null 2>&1; chk $? "右上角维度切换 / 真实会话排行 / 双向原位下钻 / 快照换代"
+if [ -n "$REACT_DIR" ] || [ -n "$CARD_REACT_DIR" ]; then
+  node tests/frontend-browser.cjs >/dev/null 2>&1; chk $? "统计与卡册 320–1280 明暗 / 键盘 / 数据表 / 下钻 / 升级 / 空态"
+else
+  echo "  SKIP 前端真实 React 验收（设置 REACT_DIR 或 CARD_REACT_DIR 启用）"
+fi
 
 # 收尾：把预览恢复成默认（有新版本）状态，避免验收跑完留下 NO_UPDATE 的产物
 W=410 node tests/harness.cjs >/dev/null 2>&1

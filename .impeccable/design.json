@@ -1,0 +1,154 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-03T00:00:00.000Z",
+  "title": "Design System: zcode-usage-stats",
+  "extensions": {
+    "colorMeta": {
+      "accent": {
+        "role": "primary",
+        "displayName": "DSH 信息蓝",
+        "canonical": "#4176E6"
+      },
+      "action-fill": {
+        "role": "primary",
+        "displayName": "加深信息蓝（承载白字）",
+        "canonical": "#3D6FD8"
+      },
+      "canvas": {
+        "role": "neutral",
+        "displayName": "宿主 layer-1",
+        "canonical": "#FFFFFF"
+      },
+      "dark-canvas": {
+        "role": "neutral",
+        "displayName": "宿主深色 layer-1",
+        "canonical": "#232324"
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "页面标题",
+        "purpose": "产品标题与一级导航的阅读锚点。"
+      },
+      "figure": {
+        "displayName": "历史主读数",
+        "purpose": "仅用于累计 Token，移动端 40px。"
+      }
+    },
+    "shadows": [
+      {
+        "name": "popover",
+        "value": "0 12px 40px #131A2826, 0 2px 6px #131A2814",
+        "purpose": "日期控件浮出，不用于普通模块。"
+      },
+      {
+        "name": "segment-pill",
+        "value": "0 1px 2px #0F11151F",
+        "purpose": "分段控件的选中片。"
+      },
+      {
+        "name": "feedback",
+        "value": "0 6px 24px #131A2830",
+        "purpose": "非阻塞刷新反馈。"
+      }
+    ],
+    "motion": [
+      {
+        "name": "control",
+        "value": "160ms",
+        "purpose": "按钮、页签与图例状态变化。"
+      },
+      {
+        "name": "progress",
+        "value": "400ms cubic-bezier(.16, 1, .3, 1)",
+        "purpose": "升级后双条件进度更新，减少动态时停止。"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "album-two-columns",
+        "value": "1040px"
+      },
+      {
+        "name": "compact",
+        "value": "860px"
+      },
+      {
+        "name": "mobile",
+        "value": "560px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "主操作",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "逐级手动升级与应用日期。",
+      "html": "<button class=\"ds-primary\">升级至 SR</button>",
+      "css": ".ds-primary{font:550 12px/1.5 system-ui;min-height:36px;padding:7px 13px;color:#fff;background:#3D6FD8;border:1px solid #3D6FD8;border-radius:7px;cursor:pointer;transition:filter .16s,transform .16s}.ds-primary:hover{filter:brightness(.93)}.ds-primary:active{transform:translateY(1px)}.ds-primary:focus-visible{outline:2px solid #4176E6;outline-offset:3px}"
+    },
+    {
+      "name": "次要操作",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "刷新、取消和低优先级动作。",
+      "html": "<button class=\"ds-ghost\">刷新</button>",
+      "css": ".ds-ghost{font:550 12px/1.5 system-ui;min-height:36px;padding:7px 13px;color:#61666B;background:transparent;border:1px solid transparent;border-radius:7px;cursor:pointer}.ds-ghost:hover{background:#F1F3F5;color:#0F1115}.ds-ghost:focus-visible{outline:2px solid #4176E6;outline-offset:3px}"
+    },
+    {
+      "name": "分段控件",
+      "kind": "nav",
+      "description": "统计/卡册页签、日期、活跃分布模式、用量分布维度共用：灰色轨道，选中片浮起。",
+      "html": "<div class=\"ds-seg\" role=\"tablist\"><button class=\"ds-on\" role=\"tab\" aria-selected=\"true\">统计</button><button role=\"tab\" aria-selected=\"false\">卡册</button></div>",
+      "css": ".ds-seg{display:inline-flex;gap:2px;padding:3px;background:#F5F6F7;border:1px solid #E3E5E8;border-radius:9px}.ds-seg button{font:550 12px/1.4 system-ui;min-height:32px;padding:6px 13px;border:0;border-radius:6px;background:transparent;color:#61666B;cursor:pointer;transition:background-color .16s,color .16s}.ds-seg button:hover:not(.ds-on){color:#0F1115;background:#F1F3F5}.ds-seg .ds-on{color:#3D6FD8;background:#fff;box-shadow:0 1px 2px #0F11151F;font-weight:600}.ds-seg button:focus-visible{outline:2px solid #4176E6;outline-offset:2px}"
+    },
+    {
+      "name": "明细搜索",
+      "kind": "input",
+      "description": "搜索项目名、路径和会话。",
+      "html": "<input class=\"ds-search\" type=\"search\" aria-label=\"搜索项目\" placeholder=\"搜索项目名或完整路径\">",
+      "css": ".ds-search{width:100%;font:12px/1.5 system-ui;min-height:38px;padding:8px 12px;color:#0F1115;background:#fff;border:1px solid #E3E5E8;border-radius:8px;caret-color:#4176E6}.ds-search::placeholder{color:#61666B}.ds-search:focus-visible{outline:2px solid #4176E6;outline-offset:4px}"
+    },
+    {
+      "name": "等级标记",
+      "kind": "chip",
+      "description": "所有模型家族共用的当前等级，不借用某一卡面的专属颜色。",
+      "html": "<span class=\"ds-tier\" aria-label=\"当前等级 SR\">SR</span>",
+      "css": ".ds-tier{display:inline-flex;align-items:center;justify-content:center;min-width:25px;height:20px;padding:1px 5px;color:#61666B;border:1px solid #E3E5E8;border-radius:4px;font:600 11px/1 system-ui}"
+    },
+    {
+      "name": "分析模块",
+      "kind": "card",
+      "description": "趋势、模型用量、用量分布与会话排行的单层容器。",
+      "html": "<section class=\"ds-block\"><h2>用量趋势</h2><p>所选日期内，各模型的 Token 用量</p></section>",
+      "css": ".ds-block{padding:22px;background:#fff;color:#0F1115;border:1px solid #E3E5E8;border-radius:14px;font-family:system-ui}.ds-block h2{margin:0;font-size:16px;font-weight:650;line-height:1.4}.ds-block p{margin:5px 0 0;font-size:11.5px;line-height:1.5;color:#61666B}"
+    }
+  ],
+  "narrative": {
+    "northStar": "用量工作台与收藏档案",
+    "overview": "界面服务于所有模型家族，外壳继承 DeepSeek Harness 原生蓝灰主题（宿主 --dsw-alias-* 变量），插件看起来是宿主的一部分。彩色只在数据与卡面身份中展开。明暗主题跟随 DSH，不从某个模型的卡面颜色推导页面主题。\n\n统计是读数、比较、追溯；卡册以卡面为主，陈列、积累、升级。二者共享页头、分段控件、排版、间距与操作反馈，卡面保留独立的艺术风格。",
+    "keyCharacteristics": [
+      "模型中立，所有家族等权陈列。",
+      "外壳颜色来自宿主主题，不另立品牌色。",
+      "大数字与紧凑读数形成明确层级。",
+      "以背景层次和细分隔线组织信息。",
+      "动态只解释操作和卡面材质。"
+    ],
+    "rules": [],
+    "dos": [
+      "Do 先区分「全部历史」和「所选日期」再组织数据。",
+      "Do 为每个家族使用相同的陈列空间和信息结构。",
+      "Do 在明暗两套主题及 320–1280 宽度验收实际渲染。",
+      "Do 编辑真源，再 assemble 并部署生成文件。"
+    ],
+    "donts": [
+      "Don't 使用 DeepSeek 或任何单一模型的 Logo、专属配色作为整个插件品牌。",
+      "Don't 修改定版卡面来补偿外围布局问题。",
+      "Don't 添加随机动画、虚假数据、未经实现的导航或自动升级行为。",
+      "Don't 直接编辑 `lib/client.js`。",
+      "Don't 引入宿主主题之外的品牌强调色（例如绿色系）。",
+      "Don't 在页头放隐私或数据来源徽标。"
+    ]
+  }
+}

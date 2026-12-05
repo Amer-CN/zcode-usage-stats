@@ -1,12 +1,16 @@
 .original-scale-study{--art-left:0px;--art-top:-2px;--art-width:340px;--art-height:604.444444px;--art-clip:inset(0)}
 .original-scale-study:not([data-viewport-rule]){visibility:hidden}
-/* Paint leaves at native density. The former zoom:2 + scale(.5) supersample left a
-   2x texture that the compositor shrinks without mipmaps, so tilted cards aliased. */
+/* Keep each card plane at its authored geometry; the portrait canvas retains the
+   source image's native pixel dimensions for both rest and motion. */
 .original-scale-study .raster-face{position:absolute;left:0;top:0;width:340px;height:476px;display:block}
-.original-scale-study .character-render{display:none;filter:none;transform:translateZ(0);will-change:transform}
+.original-scale-study .character-render{display:none;filter:none;transform:translateZ(0)}
 .original-scale-study .scene:not(.is-flat) .character-art{isolation:auto;transform-style:preserve-3d}
-.original-scale-study .scene:not(.is-flat) [data-raster-ready="true"]>.character-source{opacity:0;filter:none}
-.original-scale-study .scene:not(.is-flat) [data-raster-ready="true"]>.character-render{display:block}
+/* On 3D cards the native-resolution canvas is the print at rest and in motion;
+   the source image remains available for preparing it, with plane geometry intact. */
+.original-scale-study .scene:not(.is-flat) [data-raster-ready="true"]>.character-source{opacity:1;filter:none}
+.original-scale-study .scene:not(.is-flat) [data-raster-ready="true"]>.character-render{display:none}
+.original-scale-study .scene:not(.is-flat).is-raster-active [data-raster-ready="true"]>.character-source{opacity:0}
+.original-scale-study .scene:not(.is-flat).is-raster-active [data-raster-ready="true"]>.character-render{display:block}
 .original-scale-study .scene:not(.is-flat) :is(.archive-brand,.archive-reading-label,.archive-foot){text-shadow:0 .7px .3px #020c20,calc(var(--px)*-2px) calc(2px - var(--py)*2px) 2px #010b20b8}
 .original-scale-study .background-wordmark{position:absolute;left:12px;top:103px;z-index:1;display:flex;flex-direction:column;font:700 92px/.82 var(--display);letter-spacing:.02em;color:#75ccef68;text-shadow:0 0 8px #54b9dc36,0 1px #d6f7ff42;mix-blend-mode:screen;pointer-events:none}
 .original-scale-study .background-wordmark span{display:block}
@@ -44,8 +48,8 @@
 .study-footer p{margin:3px 0;text-wrap:pretty}
 .study-footer a{color:inherit;text-decoration-color:var(--rule);text-underline-offset:4px}
 @media(max-width:900px){.study-page{padding:26px 28px 22px}.full-art-comparison{gap:16px}.surface-study .archive-stage{padding-inline:18px}}
-@media(max-width:700px){.study-page{padding:22px 20px}.study-header h1{font-size:21px}.study-header p{font-size:12px}.full-art-comparison{grid-template-columns:minmax(0,1fr);gap:27px}.surface-study .archive-stage{padding:27px 18px 33px}.surface-study figcaption{padding-top:3px}.study-footer{margin-top:25px}}
-@media(max-width:389px){.study-page{padding-inline:16px}.surface-study .archive-stage{padding-inline:12px}}
+@media(max-width:700px){.study-page{padding:22px 20px}.study-header h1{font-size:21px}.study-header p{font-size:12px}.full-art-comparison{grid-template-columns:minmax(0,1fr);gap:27px}.surface-study .archive-stage{padding:27px 44px 33px}.surface-study figcaption{padding-top:3px}.study-footer{margin-top:25px}}
+@media(max-width:389px){.study-page{padding-inline:16px}.surface-study .archive-stage{padding-inline:38px}}
 @media(prefers-reduced-motion:reduce){.card-presenter,.card-popover-rotation{transition:none!important}}
 /* The presenter moves the complete card without entering the plane projection. The
    base card remains the list placeholder, so opening one card never reflows siblings.
@@ -68,5 +72,5 @@
 .card-size.is-popover .card-controller.dragging{cursor:grabbing}
 body.has-popover .surface-study:not(.is-active){opacity:.46;transition:opacity 240ms ease}
 body:not(.has-popover) .surface-study{transition:opacity 240ms ease}
-.card-popover-rotation::after{content:"";position:absolute;inset:0;border:4px solid #7d9db2;border-radius:17px;background:url('deepseek-fish-logo.svg') center/42% auto no-repeat,radial-gradient(ellipse at 50% 42%,#265678,#091d31 72%);box-shadow:inset 0 0 0 7px #10283e,inset 0 0 0 8px #a2bfd680;transform:rotateY(180deg) translateZ(4px);backface-visibility:hidden;pointer-events:none}
+.card-popover-rotation::after{content:"";position:absolute;inset:0;border:4px solid #7d9db2;border-radius:17px;background:var(--model-relief) center/42% auto no-repeat,radial-gradient(ellipse at 50% 42%,#265678,#091d31 72%);box-shadow:inset 0 0 0 7px #10283e,inset 0 0 0 8px #a2bfd680;transform:rotateY(180deg) translateZ(4px);backface-visibility:hidden;pointer-events:none}
 .card-size.is-popover .scene,.card-size.is-popover .scene *{backface-visibility:hidden}

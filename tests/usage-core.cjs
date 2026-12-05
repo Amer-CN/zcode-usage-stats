@@ -210,6 +210,21 @@ test("testUsageForWindowUsesExactModelAndInclusiveDates：精确模型 + 闭区�
   assert.equal(core.usageForWindow({ u: { "2026-11-01": { [MODEL]: [5] } } }, MODEL, FROM, TO).total, 5, "短数组按缺省 0 处理");
 });
 
+test("全模型窗口合计遇到极大有限输入时仍返回有限计数", () => {
+  const tooLarge = 1e308;
+  const sessions = [
+    makeSession("overflow-a", "/project", usageOn(FROM, "model-a", [tooLarge, 0, 0, 0])),
+    makeSession("overflow-b", "/project", usageOn(FROM, "model-b", [tooLarge, 0, 0, 0])),
+  ];
+  const projects = core.distributionProjects(sessions, null, { from: FROM, to: FROM });
+  const ranking = core.rankedSessions(sessions, { from: FROM, to: FROM });
+  assert.equal(projects.length, 1);
+  assert.equal(projects[0].input, Number.MAX_SAFE_INTEGER);
+  assert.equal(projects[0].total, Number.MAX_SAFE_INTEGER);
+  assert.equal(ranking.sessions[0].total, Number.MAX_SAFE_INTEGER);
+  assert.ok(Number.isSafeInteger(JSON.parse(JSON.stringify(projects[0])).total));
+});
+
 test("testSameBasenameDifferentPathsStaySeparate：同 basename 的不同路径不合并", () => {
   // Windows 规则（显式 platform，不受宿主机影响）
   assert.equal(core.normalizeProjectKey("C:\\Work\\Alpha\\", "win32"), "c:\\work\\alpha");
@@ -889,6 +904,19 @@ test("testStateFromSnapshotRecoversLedgerFromPublishedRows：快照 → v4 账�
   assert.deepEqual(Object.keys(emptyKey.sessions), ["id:session-x"]);
 });
 
+test("快照重复 stable ID 只恢复一份且选择较新的有效行", () => {
+  const restored = core.stateFromSnapshot({ sessions: [
+    { key: "retained:older", id: "same", cwd: "/old-project", last: 10, ver: 4, m: 1,
+      u: { "2026-11-30": { [MODEL]: [1, 0, 0, 0] } } },
+    { key: "id:same", id: "same", cwd: "/new-project", last: 20, ver: 4, m: 2,
+      u: { "2026-12-01": { [MODEL]: [10, 0, 0, 0] } } },
+  ] });
+  assert.deepEqual(Object.keys(restored.sessions), ["id:same"]);
+  assert.equal(restored.sessions["id:same"].cwd, "/new-project");
+  const page = core.rankedSessions(Object.values(restored.sessions), { from: "2026-12-01", to: "2026-12-01" });
+  assert.deepEqual(page.sessions.map((row) => [row.id, row.cwd, row.total]), [["same", "/new-project", 10]]);
+});
+
 test("testSessionPageFiltersSortsAndPages：会话分页（桶/排序/项目/搜索/offset）", () => {
   const alphaCwd = cwdUnder(ROOT_WORK, "alpha");
   const betaCwd = cwdUnder(ROOT_WORK, "beta");
@@ -1137,6 +1165,125 @@ test("testLegacyUsageForWindowMatchesLedgerWindow：legacy 窗口求和与账本
   for (const bad of [null, undefined, {}, "x", 42, { u: "nope" }, { u: { [MIG_DAY]: null } }]) {
     assert.deepEqual(core.legacyUsageForWindow(bad, MODEL, "2026-11-01", "2026-11-30"), ZERO, "畸形 legacy 回零");
   }
+});
+
+function distributionFixture() {
+  const one = cwdUnder(ROOT_WORK, "same");
+  const two = cwdUnder(ROOT_OTHER, "same");
+  const mixed = { ...makeSession("mix", one, {
+    [FROM]: { [MODEL]: [1, 2, 3, 4], "MODEL-A": [10, 0, 0, 0] },
+    [TO]: { [MODEL]: [5, 0, 0, 1] },
+    "2026-12-01": { [MODEL]: [999, 0, 0, 0] },
+  }), key: "id:mix", label: "Focus", last: 16 };
+  return {
+    one, two,
+    sessions: [
+      mixed,
+      makeSession("second", one, { [TO]: { [MODEL]: [0, 1, 1, 1], constructor: [0, 7, 0, 0] } }),
+      makeSession("third", two, usageOn(FROM, MODEL, [40, 0, 0, 0])),
+      makeSession(null, "  ", usageOn(FROM, MODEL, [0, 0, 0, 1])),
+      { ...mixed }, // 复制的稳定会话不产生第二笔用量
+    ],
+    legacy: { u: {
+      [FROM]: { [MODEL]: [0, 0, 6, 0], "legacy-only": [0, 0, 0, 4] },
+      "2026-10-31": { [MODEL]: [555, 0, 0, 0] },
+    } },
+  };
+}
+
+test("文件夹分布的全模型与单模型用量可对账，缺 cwd 与纯历史各自成组", () => {
+  const { sessions, legacy, one, two } = distributionFixture();
+  const options = { from: FROM, to: TO };
+  const folders = core.distributionProjects(sessions, legacy, options);
+  assert.deepEqual(folders.map((r) => [r.cwd, r.total, r.sessionCount]), [
+    [two, 40, 1], [one, 36, 2], [null, 10, null], [null, 1, 1],
+  ]);
+  assert.deepEqual(folders[1], {
+    key: core.normalizeProjectKey(one), cwd: one, label: "same", sessionCount: 2,
+    input: 16, output: 10, cacheRead: 4, cacheWrite: 6, total: 36,
+  });
+  assert.deepEqual(folders[2], {
+    key: core.LEGACY_PROJECT_KEY, cwd: null, label: core.LEGACY_PROJECT_LABEL, legacy: true, sessionCount: null,
+    input: 0, output: 0, cacheRead: 6, cacheWrite: 4, total: 10,
+  });
+  assert.equal(folders[3].key, core.UNAVAILABLE_PROJECT_KEY);
+  assert.deepEqual(core.distributionProjects(sessions, legacy, { ...options, query: "  WORK " }), [folders[1]]);
+  assert.deepEqual(core.distributionProjects(sessions, legacy, { ...options, query: "仅历史" }), [folders[2]]);
+  assert.deepEqual(core.distributionProjects(sessions, legacy, { ...options, model: MODEL }).map((r) => r.total),
+    [40, 19, 6, 1]);
+  assert.deepEqual(core.distributionProjects(sessions, legacy, { from: TO, to: TO }).map((r) => r.total), [16]);
+  assert.deepEqual(core.distributionProjects(sessions, legacy, { from: TO, to: FROM }), []);
+  assert.deepEqual(core.projectRows(sessions, undefined, FROM, TO), [], "兼容旧项目明细的必填模型参数");
+});
+
+test("文件夹内按精确模型分桶，跨日会话每个模型只计一次，纯历史可查看模型构成", () => {
+  const { sessions, legacy, one } = distributionFixture();
+  const list = (projectKey, query) => core.projectModels(sessions, legacy, { projectKey, from: FROM, to: TO, query });
+  const project = core.normalizeProjectKey(one);
+  const models = list(project);
+  assert.deepEqual(models, [
+    { key: MODEL, label: MODEL, input: 6, output: 3, cacheRead: 4, cacheWrite: 6, total: 19, sessionCount: 2 },
+    { key: "MODEL-A", label: "MODEL-A", input: 10, output: 0, cacheRead: 0, cacheWrite: 0, total: 10, sessionCount: 1 },
+    { key: "constructor", label: "constructor", input: 0, output: 7, cacheRead: 0, cacheWrite: 0, total: 7, sessionCount: 1 },
+  ]);
+  assert.deepEqual(list(project, "  CONSTR "), [models[2]]);
+  assert.deepEqual(list(core.LEGACY_PROJECT_KEY).map((r) => [r.key, r.total, r.sessionCount]),
+    [[MODEL, 6, null], ["legacy-only", 4, null]]);
+  assert.deepEqual(list(core.UNAVAILABLE_PROJECT_KEY).map((r) => [r.key, r.total, r.sessionCount]), [[MODEL, 1, 1]]);
+  assert.deepEqual(list(undefined), []);
+  assert.deepEqual(list("does-not-exist"), []);
+});
+
+test("全局会话榜按窗口内所有模型合计，可按标题、稳定 id 和 cwd 筛选后分页", () => {
+  const { sessions, one } = distributionFixture();
+  const options = { from: FROM, to: TO };
+  const rank = (extra = {}) => core.rankedSessions(sessions, { ...options, ...extra });
+  const page = rank();
+  assert.deepEqual(page.sessions.map((r) => [r.id, r.total]), [["third", 40], ["mix", 26], ["second", 10], [null, 1]]);
+  assert.deepEqual(page.sessions[1], {
+    key: "id:mix", id: "mix", label: "Focus", last: 16, cwd: one, projectKey: core.normalizeProjectKey(one),
+    input: 16, output: 2, cacheRead: 3, cacheWrite: 5, total: 26,
+  });
+  assert.equal(page.sessions[3].cwd, null);
+  assert.equal(page.nextOffset, null);
+  for (const [query, ids] of [["FOCUS", ["mix"]], ["SECOND", ["second"]], ["work", ["mix", "second"]]]) {
+    assert.deepEqual(rank({ query }).sessions.map((r) => r.id), ids);
+  }
+  assert.deepEqual(rank({ from: TO, to: TO }).sessions.map((r) => [r.id, r.total]), [["second", 10], ["mix", 6]]);
+  assert.deepEqual(rank({ from: TO, to: FROM }), { sessions: [], nextOffset: null });
+  assert.deepEqual(rank({ query: "work", offset: 1, limit: 1 }).sessions.map((r) => r.id), ["second"]);
+  const many = Array.from({ length: 11 }, (_, i) => makeSession(String(10 - i).padStart(2, "0"), one, usageOn(TO, MODEL, [1, 0, 0, 0])));
+  const first = core.rankedSessions(many, options);
+  assert.equal(first.sessions.length, 5);
+  assert.equal(first.nextOffset, 5);
+  assert.deepEqual(first.sessions.map((r) => r.id), ["00", "01", "02", "03", "04"]);
+  const second = core.rankedSessions(many, { ...options, offset: first.nextOffset });
+  assert.deepEqual(second.sessions.map((r) => r.id), ["05", "06", "07", "08", "09"]);
+  assert.equal(second.nextOffset, 10);
+  const last = core.rankedSessions(many, { ...options, offset: second.nextOffset });
+  assert.deepEqual(last.sessions.map((r) => r.id), ["10"]);
+  assert.equal(last.nextOffset, null);
+  assert.equal(core.sessionPage(many, { ...options, model: MODEL, projectKey: core.normalizeProjectKey(one) }).sessions.length, 11,
+    "排行榜每页五条不会压缩下钻会话明细分页");
+});
+
+test("同名无 id 会话的键在不同明细和分页中一致，账本的源路径不泄漏", () => {
+  const base = { ...makeSession(null, ROOT_WORK, usageOn(FROM, MODEL, [3, 2, 1, 0])), label: "同名" };
+  const sessions = [
+    { ...base, key: "path:C:/private-log-root/a/session.jsonl" },
+    { ...base, key: "path:C:/private-log-root/b/session.jsonl" },
+    { ...base }, { ...base }, // 旧快照没有发布稳定键，仍区分两条记录
+  ];
+  const options = { from: FROM, to: TO, model: MODEL, projectKey: core.normalizeProjectKey(ROOT_WORK) };
+  const all = core.sessionPage(sessions, options).sessions;
+  assert.ok(all.every((r) => r.id === null && typeof r.key === "string" && r.key));
+  assert.equal(new Set(all.map((r) => r.key)).size, 4);
+  assert.equal(JSON.stringify(all).includes("private-log-root"), false);
+  assert.deepEqual(core.rankedSessions(sessions, options).sessions.map((r) => r.key), all.map((r) => r.key));
+  assert.deepEqual(core.sessionPage(sessions, { ...options, offset: 2, limit: 1 }).sessions, [all[2]]);
+  const withKeys = sessions.slice(0, 2);
+  const keysFor = (records) => core.rankedSessions(records, options).sessions.map((r) => r.key);
+  assert.deepEqual(keysFor(withKeys), keysFor(withKeys.slice().reverse()), "持有账本键的行在同分并列时也保持确定顺序");
 });
 
 // ----------------------------------------------------------------- runner ---

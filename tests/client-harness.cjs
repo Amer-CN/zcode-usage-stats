@@ -276,7 +276,11 @@ class Renderer {
     // 量宽度：客户端用 useRef + getBoundingClientRect 实测容器宽，这里给一个固定宽
     const ref = props.ref;
     if (ref && typeof ref === "object" && ref.current === null) {
+      const renderer = this;
       ref.current = {
+        className: props.className || "",
+        focus() { renderer.focusedClassName = props.className || ""; },
+        querySelectorAll() { return []; },
         getBoundingClientRect: () => ({ width: this.panelWidth, height: 300 }),
         scrollLeft: 0,
         scrollWidth: 0,
@@ -509,6 +513,29 @@ function createHarness(options = {}) {
     if (req.path === "/api/usage-stats") return { status: 200, body: summaryBody(state.generation) };
     if (req.path === "/api/usage-stats/detail") return { status: 200, body: projectsBody(req) };
     if (req.path === "/api/usage-stats/detail/sessions") return { status: 200, body: sessionsBody(req) };
+    if (req.path === "/api/usage-stats/insights") {
+      const generation = req.params.get("generation");
+      const view = req.params.get("view");
+      if (view === "projects") return { status: 200, body: projectsBody(req) };
+      const query = (req.params.get("q") || "").toLowerCase();
+      if (view === "models") {
+        const models = fixtures.models.filter((id) => id.includes(query)).map((id, index) => ({
+          key: id, label: id, total: 950 - index * 100, sessionCount: 1,
+          input: 700 - index * 100, output: 250, cacheRead: 0, cacheWrite: 0,
+        }));
+        return { status: 200, body: { ok: true, generation, models } };
+      }
+      if (view === "sessions") {
+        const ranked = fixtures.projects.flatMap((project) => fixtures.sessions[project.key].map((row) => ({
+          ...row, key: "id:" + row.id, projectKey: project.key, cwd: project.cwd,
+        }))).filter((row) => [row.id, row.label, row.cwd].join("\n").toLowerCase().includes(query))
+          .sort((a, b) => b.total - a.total || a.id.localeCompare(b.id));
+        const offset = Number(req.params.get("offset")) || 0;
+        const sessions = ranked.slice(offset, offset + 5);
+        const titles = Object.fromEntries(sessions.filter((s) => SESSION_TITLES[s.id]).map((s) => [s.id, SESSION_TITLES[s.id]]));
+        return { status: 200, body: { ok: true, generation, sessions, titles, nextOffset: offset + 5 < ranked.length ? offset + 5 : null } };
+      }
+    }
     return { status: 404, body: { ok: false, error: "unknown path " + req.path } };
   }
 
@@ -561,6 +588,7 @@ function createHarness(options = {}) {
     },
     fetch: fetchImpl,
     AbortController,
+    URLSearchParams,
     localStorage: storage,
     setTimeout: (fn, ms) => {
       // 轮询使用虚拟时钟：测试无需真等 1200ms，也不会在断言旧快照时偷偷推进到新一代。

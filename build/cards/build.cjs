@@ -6,9 +6,14 @@ const assets = {
   'deepseek-classic-cutout.png': 'image/png',
   'deepseek-fish-logo.svg': 'image/svg+xml',
   'deepseek-fish-logo-pattern.svg': 'image/svg+xml',
+  'claude-apprentice-cutout.png': 'image/png',
+  'claude-code-mascot.svg': 'image/svg+xml',
+  'claude-mark.svg': 'image/svg+xml',
+  'claude-mark-pattern.svg': 'image/svg+xml',
   'Cinzel.ttf': 'font/ttf',
   'Rajdhani-Bold.ttf': 'font/ttf',
   'noto-serif-sc-600.ttf': 'font/ttf',
+  'noto-serif-sc-daxiaojie-600.ttf': 'font/ttf',
 };
 const cssFiles = ['holo-card', 'model-card-depth', 'model-card-materials', 'archive-spine-v2', 'archive-spine-v3', 'archive-spine-v4', 'archive-spine-v5', 'card-tiers'];
 const jsFiles = ['vanilla-tilt.min', 'model-card-core', 'archive-spine-v2', 'archive-spine-v3', 'archive-spine-v4', 'card-viewport', 'card-raster', 'archive-spine-v5', 'card-comparison'];
@@ -16,7 +21,7 @@ function buildCards() {
   const output = path.join(__dirname, '../../assets/cards');
   fs.mkdirSync(output, { recursive: true });
   for (const name of fs.readdirSync(reference)) {
-    if (name in assets || /^(LICENSE.*\.txt|OFL\.txt|SOURCE\.md)$/.test(name)) {
+    if (name in assets || /^(LICENSE.*\.txt|OFL\.txt|SOURCE(?:\.[a-z0-9-]+)?\.md)$/.test(name)) {
       fs.copyFileSync(path.join(reference, name), path.join(output, name));
       if (!(name in assets)) assets[name] = 'text/plain; charset=utf-8';
     }

@@ -62,6 +62,26 @@ async function call(routes, url, method = 'GET', input, contentType = 'applicati
   assert.ok(image.body.length > 100000);
   assert.equal((await call(routes, asset, 'POST')).statusCode, 405);
   assert.equal((await call(routes, asset, 'HEAD')).body, undefined);
+  for (const [name, type] of [
+    ['claude-apprentice-cutout.png', 'image/png'],
+    ['claude-code-mascot.svg', 'image/svg+xml'],
+    ['claude-mark.svg', 'image/svg+xml'],
+    ['claude-mark-pattern.svg', 'image/svg+xml'],
+    ['noto-serif-sc-daxiaojie-600.ttf', 'font/ttf'],
+    ['SOURCE.claude.md', 'text/plain; charset=utf-8'],
+    ['SOURCE.claude-mark.md', 'text/plain; charset=utf-8'],
+    ['SOURCE.claude-mascot.md', 'text/plain; charset=utf-8'],
+    ['SOURCE.nickname-font.md', 'text/plain; charset=utf-8'],
+    ['LICENSE.NotoSerifSC.txt', 'text/plain; charset=utf-8'],
+    ['LICENSE.claude-art.txt', 'text/plain; charset=utf-8'],
+  ]) {
+    const url = '/api/usage-stats/card-assets/' + name;
+    assert.equal(routes.has(url), true, 'Claude 素材与许可有独立分发入口：' + name);
+    const response = await call(routes, url);
+    assert.equal(response.statusCode, 200, name);
+    assert.equal(response.headers['Content-Type'], type, name);
+    assert.ok(response.body.length > 0, name);
+  }
   assert.equal(routes.has('/api/usage-stats/card-assets/../package.json'), false);
   for (const denied of [401, 403, 503]) {
     const fenced = await setup(denied);

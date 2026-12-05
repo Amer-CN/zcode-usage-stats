@@ -13,7 +13,7 @@ html{min-width:280px}
 .archive-stage::after{content:"";position:absolute;bottom:27px;left:50%;width:230px;height:19px;transform:translateX(-50%);background:#0005;border-radius:50%;filter:blur(16px);pointer-events:none}
 .archive-plane{color:var(--archive-ink);font-family:var(--body);font-weight:400;text-shadow:0 1px 2px #031421a6;transform-style:preserve-3d}
 .archive-brand{position:absolute;top:24px;right:24px;display:flex;flex-direction:column;align-items:flex-end;gap:8px;color:var(--archive-ink)}
-.archive-logo{display:block;width:28px;height:21px;background:currentColor;mask:url("deepseek-fish-logo.svg") center/contain no-repeat}
+.archive-logo{display:block;width:28px;height:21px;background:currentColor;mask:var(--model-relief) center/contain no-repeat}
 .archive-brand>span:last-child{font:600 11.5px/1.1 "Segoe UI","Microsoft YaHei",sans-serif;letter-spacing:-.01em}
 .archive-name{position:absolute;top:164px;right:20px;writing-mode:vertical-rl;white-space:nowrap;font:600 24px/1.15 ArchiveSong,"Microsoft YaHei",serif;letter-spacing:.11em;color:var(--archive-ink)}
 .archive-grade{position:absolute;right:22px;top:254px;display:flex;align-items:center;flex-direction:column;gap:5px;min-width:43px;color:var(--archive-metal)}

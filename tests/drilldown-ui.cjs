@@ -1,7 +1,7 @@
 /* 下钻 UI 行为测试：模型 → 项目 → 会话
  *
  * 全部用合成 fixtures（tests/client-harness.cjs），不读本机真实数据：
- * 8 个模型（环形图必然折出「其他 3 个模型」）、3 天固定日期（不依赖「今天」）、
+ * 8 个模型（环形图必然折出「其他 4 个模型」）、3 天固定日期（不依赖「今天」）、
  * 同名不同路径项目、没有 cwd 的会话、只有历史汇总的 legacy 行、第二页 nextOffset: 50。
  *
  * 断言方式：看渲染出的文字/属性 + 看实际发出的 fetch URL（不 mock 组件，只 mock 网络）。
@@ -76,10 +76,10 @@ test("testBackControlUsesSvgTextLinkAndKeepsNavigationContract", async () => {
   };
 
   await h.click("选择模型 model-a");
-  let back = h.findByAria("返回模型列表");
-  assertTextLink(back, "返回模型");
+  let back = h.findByAria("返回排行榜");
+  assertTextLink(back, "返回排行榜");
   const projectsBeforeModelBack = h.detailRequests("projects").length;
-  await h.click("返回模型列表");
+  await h.click("返回排行榜");
   assert.equal(h.findByAria("搜索项目"), null, "点击返回模型关闭项目层");
   assert.equal(h.detailRequests("projects").length, projectsBeforeModelBack, "返回模型不重复请求项目");
 
@@ -106,9 +106,9 @@ test("testBackControlStyleIsTransparentBorderlessThemedAndMobileSized", () => {
   assert.ok(/background\s*:\s*transparent/.test(declarations), "下钻返回使用透明背景");
 
   const hover = /\.ust-drill-back:hover\s*\{([^}]*)\}/.exec(css);
-  assert.ok(hover && /color\s*:\s*var\(--accent\)/.test(hover[1]), "悬停使用钴蓝主题色");
+  assert.ok(hover && /color\s*:\s*var\(--accent\)/.test(hover[1]), "悬停使用主题强调色");
   const focus = /\.ust-drill-back:focus-visible\s*\{([^}]*)\}/.exec(css);
-  assert.ok(focus && /outline\s*:\s*2px\s+solid\s+var\(--accent\)/.test(focus[1]), "键盘焦点使用清晰的钴蓝轮廓");
+  assert.ok(focus && /outline\s*:\s*2px\s+solid\s+var\(--accent\)/.test(focus[1]), "键盘焦点使用清晰的主题轮廓");
 
   const mobile = /@media\s*\(max-width:\s*680px\)\s*\{[\s\S]*?\.ust-drill-back\s*\{([^}]*)\}/.exec(css);
   assert.ok(mobile && /min-height\s*:\s*44px/.test(mobile[1]), "移动端返回控件最小高度为 44px");
@@ -145,10 +145,10 @@ test("testExactModelDateWindowAndNavigationPreserveSelection", async () => {
   assert.equal(h.detailRequests("projects").length, 1, "返回项目不重复请求");
   assert.equal(h.detailRequests("sessions").length, 1);
 
-  // 返回模型：下钻关闭，范围 tab 不变
-  await h.click("返回模型列表");
+  // 返回根层：同一区域恢复会话排行，范围 tab 不变。
+  await h.click("返回排行榜");
   assert.equal(h.findByAria("搜索项目"), null, "回到模型层后没有项目面板");
-  assert.equal(h.text().indexOf("项目明细"), -1, "下钻面板已关闭");
+  assert.ok(h.textOf(h.findByClass("ust-top-sessions")).includes("消耗最高的会话"), "常驻榜单恢复");
   assert.ok(activeTabs(h).indexOf("全部") >= 0, "日期范围 tab 没有被下钻改变");
 
   // 换一个模型：新请求，窗口仍是同一个
@@ -165,7 +165,7 @@ test("testExactModelDateWindowAndNavigationPreserveSelection", async () => {
 test("testFoldedOtherExposesExactChildModels", async () => {
   const h = await boot();
   const models = h.data.models; // 按用量降序 = model-a … model-h
-  const tail = models.slice(5); // 环形图折起后剩下 3 个
+  const tail = models.slice(4); // 环形图折起后剩下 4 个
   const foldLabel = "其他 " + tail.length + " 个模型";
   assert.ok(h.text().indexOf(foldLabel) >= 0, "环形图折出了「其他 N 个模型」");
   assert.equal(h.findByAria("选择模型 " + tail[0]), null, "折叠时子模型按钮不可见");
@@ -518,7 +518,7 @@ test("testMountPublishesOldSnapshotThenPollsForNewGeneration", async () => {
   assert.equal(summaries.length, 1, "挂载先发出一次强制刷新");
   assert.equal(summaries[0].url, "/api/usage-stats?refresh=1");
   const totalMetric = h.nodesOfClass("ust-metric").find((node) => h.textOf(node).includes("累计 Token"));
-  assert.equal(h.textOf(h.findIn(totalMetric, (node) => h.hasClass(node, "ust-metric-sub"))), "2.16万", "等待期间立即显示旧快照");
+  assert.equal(h.textOf(h.findIn(totalMetric, (node) => h.hasClass(node, "ust-metric-value"))), "2.16万", "等待期间立即显示旧快照");
   const bubble = h.findByClass("ust-refresh-bubble");
   assert.ok(bubble, "旧快照等待新代次时显示状态气泡");
   assert.equal(bubble.props.role, "status");
@@ -533,7 +533,7 @@ test("testMountPublishesOldSnapshotThenPollsForNewGeneration", async () => {
   assert.equal(polls[1].url, "/api/usage-stats", "后续轮询不带 refresh=1");
   assert.equal(polls[1].params.has("refresh"), false);
   const refreshedTotalMetric = h.nodesOfClass("ust-metric").find((node) => h.textOf(node).includes("累计 Token"));
-  assert.equal(h.textOf(h.findIn(refreshedTotalMetric, (node) => h.hasClass(node, "ust-metric-sub"))), "3.16万", "新代次替换旧快照");
+  assert.equal(h.textOf(h.findIn(refreshedTotalMetric, (node) => h.hasClass(node, "ust-metric-value"))), "3.16万", "新代次替换旧快照");
   assert.equal(h.findByClass("ust-refresh-bubble"), null, "新快照到达后移除气泡");
   assert.equal(h.pollTimers.filter((timer) => !timer.cancelled).length, 0, "完成后没有残留轮询定时器");
 });
@@ -678,7 +678,7 @@ test("testDetail409CannotFinishForcedRefreshOrPublishStalePoll", async () => {
   forcedPoll.resolve({ status: 200, body: { ...h.summaryBody("gen-1"), refreshing: false } });
   await h.flush();
   const totalMetric = h.nodesOfClass("ust-metric").find((node) => h.textOf(node).includes("累计 Token"));
-  assert.equal(h.textOf(h.findIn(totalMetric, (node) => h.hasClass(node, "ust-metric-sub"))), "2.16万", "迟到的旧轮询响应不能覆盖新快照");
+  assert.equal(h.textOf(h.findIn(totalMetric, (node) => h.hasClass(node, "ust-metric-value"))), "2.16万", "迟到的旧轮询响应不能覆盖新快照");
   assert.equal(h.findByClass("ust-refresh-bubble"), null, "强制刷新自己的轮询完成后才移除气泡");
 });
 
@@ -709,6 +709,67 @@ test("testBackDuring409ReloadStillRefetchesProjectsForNewGeneration", async () =
   assert.equal(projects.length, 2, "旧会话 owner 已取消时，项目层仍须为新代次重取");
   assert.equal(projects[1].params.get("generation"), "gen-2");
   assert.ok(h.findByAria(projectAria(h, paths.ALPHA)), "新代次项目行可见， drilldown 不留空白");
+});
+
+test("testReselectDuring409JoinsPendingRecovery", async () => {
+  const h = await boot();
+  const recovery = deferredResponse();
+  const summariesBefore = h.requests("/api/usage-stats").length;
+  h.setResponder((req) => {
+    if (req.path === "/api/usage-stats") return recovery.promise;
+    if (req.path === "/api/usage-stats/detail" && req.params.get("generation") === "gen-1") {
+      return { status: 409, body: { ok: false, stale: true } };
+    }
+  });
+
+  await h.click("选择模型 model-a");
+  await h.click("返回排行榜");
+  await h.click("选择模型 model-a");
+  assert.equal(h.detailRequests("projects").length, 2, "两次选择均已收到 409");
+  assert.equal(h.requests("/api/usage-stats").length, summariesBefore + 1, "重选时沿用在途的恢复请求");
+  const panel = h.findByClass("ust-top-sessions");
+  assert.ok(h.findIn(panel, (node) => node.props.role === "status"), "等待共用的恢复请求时应显示加载状态");
+  assert.equal(h.findIn(panel, (node) => node.props.role === "alert"), null, "恢复未完成时不显示失败");
+
+  recovery.resolve({ status: 200, body: h.summaryBody("gen-2") });
+  await h.flush();
+  assert.equal(h.detailRequests("projects").at(-1).params.get("generation"), "gen-2");
+  assert.ok(h.findByAria(projectAria(h, paths.ALPHA)), "重选后的项目明细可在新快照中读取");
+});
+
+test("testSuccessful409RecoverySurvivesLaterFailedRefreshPoll", async () => {
+  const h = createHarness();
+  const recovery = deferredResponse();
+  const poll = deferredResponse();
+  let summaryCalls = 0;
+  h.setResponder((req) => {
+    if (req.path === "/api/usage-stats") {
+      summaryCalls++;
+      if (summaryCalls === 1) return { status: 200, body: { ...h.summaryBody("gen-1"), refreshing: true } };
+      return summaryCalls === 2 ? recovery.promise : poll.promise;
+    }
+    if (req.path === "/api/usage-stats/detail" && req.params.get("generation") === "gen-1") {
+      return { status: 409, body: { ok: false, stale: true } };
+    }
+  });
+
+  await h.mount();
+  await h.click("全部");
+  await h.click("选择模型 model-a");
+  assert.equal(summaryCalls, 2, "明细 409 已发起恢复");
+  await h.advanceTime(1200);
+  assert.equal(summaryCalls, 3, "强制刷新的下一次轮询在恢复之后发出");
+
+  const fresh = h.summaryBody("gen-2");
+  fresh.summary.totalTokens = 90_000;
+  recovery.resolve({ status: 200, body: fresh });
+  await h.flush();
+  poll.resolve({ status: 500, body: { ok: false } });
+  await h.flush();
+  assert.equal(metricValue(h, "累计 Token"), "9万", "晚发轮询失败时保留已经成功恢复的汇总");
+  assert.equal(h.detailRequests("projects").at(-1).params.get("generation"), "gen-2");
+  assert.ok(h.findByAria(projectAria(h, paths.ALPHA)), "项目明细按已恢复的快照展示");
+  assert.equal(h.findByClass("ust-refresh-bubble"), null);
 });
 
 test("testRefreshBubbleStyleIsFixedNonBlockingAndReducedMotionSafe", () => {
@@ -795,7 +856,7 @@ test("testDateRangeChangeResetsDrilldown", async () => {
   await h.type("结束日期", "2026-11-21");
   await h.click("应用");
 
-  assert.equal(h.findByAria("搜索会话"), null, "换范围后会话层关闭");
+  assert.ok(h.textOf(h.findByClass("ust-top-sessions")).includes("消耗最高的会话"), "换范围后在同一榜单显示所选日期的会话");
   assert.equal(h.findByAria("搜索项目"), null, "换范围后回到模型层");
   assert.equal(h.detailRequests("projects").length, projectsBefore, "换范围本身不发 detail 请求");
 
@@ -1071,7 +1132,7 @@ test("testStalePageDuringPagingRestartsFromFirstPage", async () => {
   await h.click(projectAria(h, paths.ALPHA));
   assert.equal(h.detailRequests("sessions")[0].params.get("generation"), "gen-1");
 
-  // 服务端换代：翻页请求带 gen-1 → 409 → 重载 summary(gen-2) → 重试 offset=50 gen-2
+  // 服务端换代：旧分页失效，新一代应直接重取第一页。
   h.setGeneration("gen-2");
   const freshRow = { id: "sess-new", label: "换代后的会话", last: 0, total: 10, input: 10, output: 0, cacheRead: 0, cacheWrite: 0, projectKey: paths.ALPHA };
   h.setResponder((req) => {
@@ -1084,8 +1145,7 @@ test("testStalePageDuringPagingRestartsFromFirstPage", async () => {
   const reqs = h.detailRequests("sessions").slice(1);
   assert.equal(reqs[0].params.get("offset"), "50");
   assert.equal(reqs[0].params.get("generation"), "gen-1");
-  assert.equal(reqs[1].params.get("offset"), "50");
-  assert.equal(reqs[1].params.get("generation"), "gen-2");
+  assert.equal(reqs.length, 2, "只取旧代次的翻页和新代次的首页");
   const restart = reqs[reqs.length - 1];
   assert.equal(restart.params.get("offset"), "0", "换代次后回到第一页");
   assert.equal(restart.params.get("generation"), "gen-2");
@@ -1191,9 +1251,9 @@ async function hoverHeatmapMatch(h, predicate) {
 test("testLargeTokenSummaryWindowAndDailyAverageMetricsUseCompactValues", async () => {
   const h = await bootLargeTokens();
   const expected = [
-    ["累计 Token", "448.82亿", "448.82亿"],
+    ["累计 Token", "448.82亿", "每一次使用，都在这里积累"],
     ["单日峰值", "223.41亿", "历史最高一天"],
-    ["窗口 Token", "225.77亿", "225.77亿"],
+    ["窗口 Token", "225.77亿", "全部"],
     ["日均", "75.26亿", "按活跃天平均"],
     ["会话累计", "12,345", "全部历史"],
     ["消息累计", "678,901", "全部历史"],
@@ -1209,7 +1269,7 @@ test("testLargeTokenSummaryWindowAndDailyAverageMetricsUseCompactValues", async 
 
 test("testLargeTokenHeatmapTooltipsPeakAndCumulativeValuesUseCompactValues", async () => {
   const h = await bootLargeTokens();
-  assert.deepEqual(h.nodesOfClass("ust-callout").map((node) => h.textOf(node)), ["峰值 223.41亿", "223.41亿"], "热力图和趋势峰值标注使用紧凑值");
+  assert.deepEqual(h.nodesOfClass("ust-callout").map((node) => h.textOf(node)).sort(), ["峰值 223.41亿", "223.41亿"].sort(), "热力图和趋势峰值都标注日合计，均为紧凑值");
 
   await hoverHeatmapMatch(h, (title) => title === "11 月 20 日");
   assert.equal(h.textOf(h.findByClass("ust-tip-body")), "1234万 tokens · 3 轮", "每日热力图提示");
@@ -1230,7 +1290,7 @@ test("testLargeTokenTrendAxisAndSingleCompactTooltipTotalUseCompactValues", asyn
   const h = await bootLargeTokens();
   const trend = h.find((node) => h.hasClass(node, "ust-block") && h.findIn(node, (child) => h.hasClass(child, "ust-legend")));
   assert.ok(trend, "存在趋势图");
-  assert.ok(h.findIn(trend, (node) => h.hasClass(node, "ust-axis") && h.textOf(node) === "223.41亿"), "Y 轴峰值紧凑");
+  assert.ok(h.findIn(trend, (node) => h.hasClass(node, "ust-axis") && h.textOf(node) === "223.41亿"), "Y 轴按堆叠后的日合计定标且紧凑");
 
   const hit = h.find((node) => h.hasClass(node, "ust-hit"));
   await enterTokenTarget(h, hit, "onMouseMove", {
@@ -1240,7 +1300,7 @@ test("testLargeTokenTrendAxisAndSingleCompactTooltipTotalUseCompactValues", asyn
   const bodies = h.nodesOfClass("ust-tip-body");
   assert.equal(bodies.length, 1, "趋势提示只显示一个总量，不再 raw + compact 重复");
   assert.equal(h.textOf(bodies[0]), "223.41亿 tokens", "趋势提示总量紧凑且唯一");
-  assert.deepEqual(h.nodesOfClass("ust-tip-val").map((node) => h.textOf(node)), ["165亿", "30亿", "15亿", "6亿", "4亿", "3.41亿"], "趋势各模型行紧凑");
+  assert.deepEqual(h.nodesOfClass("ust-tip-val").map((node) => h.textOf(node)), ["165亿", "30亿", "15亿", "6亿", "7.41亿"], "趋势各模型行紧凑（末行是灰「其他」）");
   assertNoRawLargeTokenOutput(h);
 });
 
@@ -1248,13 +1308,13 @@ test("testLargeTokenDonutCenterTooltipModelListAndFoldedChildrenUseCompactValues
   const h = await bootLargeTokens();
   assert.equal(h.textOf(h.findByClass("ust-donut-center")), "225.77亿tokens", "环形图中心紧凑");
   const modelValues = h.nodesOfClass("ust-model-sub").map((node) => h.textOf(node));
-  assert.deepEqual(modelValues, ["166.69亿", "30.31亿", "15.16亿", "6.07亿", "4.05亿", "3.49亿"], "模型列表紧凑：" + JSON.stringify(modelValues));
+  assert.deepEqual(modelValues, ["166.69亿", "30.31亿", "15.16亿", "6.07亿", "7.54亿"], "模型列表紧凑：" + JSON.stringify(modelValues));
 
   await enterTokenTarget(h, h.find((node) => h.hasClass(node, "ust-hitband")), "onMouseEnter");
   assert.equal(h.textOf(h.findByClass("ust-tip-body")), "166.69亿 tokens · 73.8%", "环形图提示紧凑且百分比不变");
 
-  await h.key("展开其他 3 个模型", "Enter");
-  assert.deepEqual(h.nodesOfClass("ust-model-child-val").map((node) => h.textOf(node)), ["2.03亿", "1.43亿", "185万"], "展开的折叠子模型紧凑");
+  await h.key("展开其他 4 个模型", "Enter");
+  assert.deepEqual(h.nodesOfClass("ust-model-child-val").map((node) => h.textOf(node)), ["4.05亿", "2.03亿", "1.43亿", "185万"], "展开的折叠子模型紧凑");
   assertNoRawLargeTokenOutput(h);
 });
 
@@ -1281,6 +1341,36 @@ test("testLargeTokenProjectSessionTitlesAndExpandedBucketsUseCompactValues", asy
   }
   assert.deepEqual(pairs, { 输入: "234万", 输出: "123万", 缓存读: "689万", 缓存写: "188万", 缓存命中: "62.02%" }, "展开桶紧凑且缓存命中率不变");
   assertNoRawLargeTokenOutput(h);
+});
+
+test("testRankingMoreActionIsCompactWithoutChangingDetailPagination", async () => {
+  const h = await boot();
+  const rankingPanel = h.findByClass("ust-top-sessions");
+  assert.ok(h.hasClass(rankingPanel, "ust-drill--ranking"), "排行榜视图有独立的紧凑布局范围");
+
+  const rankingMore = h.find((node) => h.hasClass(node, "ust-drill-more"));
+  assert.ok(rankingMore, "有下一页时显示查看更多排名入口");
+  assert.ok(h.hasClass(rankingMore, "ust-btn--ghost"), "排行榜入口采用轻量文字按钮");
+
+  const css = fs.readFileSync(path.join(__dirname, "..", "build", "panel.css"), "utf8");
+  const cardRule = /\.ust-drill--ranking\s*\{([^}]*)\}/.exec(css);
+  assert.ok(cardRule && /padding-bottom\s*:\s*12px/.test(cardRule[1]), "排行榜卡片收紧底部留白");
+  const footerRule = /\.ust-drill--ranking\s*>\s*\.ust-drill-foot\s*\{([^}]*)\}/.exec(css);
+  assert.ok(footerRule && /justify-content\s*:\s*center/.test(footerRule[1]), "查看更多入口居中对齐");
+  assert.ok(/margin-top\s*:\s*-12px/.test(footerRule[1]) && /padding-top\s*:\s*0/.test(footerRule[1]), "列表与入口之间不再叠加多余留白");
+  const actionRule = /\.ust-drill--ranking\s+\.ust-drill-more\s*\{([^}]*)\}/.exec(css);
+  assert.ok(actionRule && /min-width\s*:\s*0/.test(actionRule[1]) && /font-size\s*:\s*11px/.test(actionRule[1]), "入口文字缩小到 11px，宽度随文案收缩");
+  const sessionRule = /\.ust-drill--ranking\s+\.ust-sess\s*\{([^}]*)\}/.exec(css);
+  assert.ok(sessionRule && /padding\s*:\s*10px\s+0/.test(sessionRule[1]), "排行榜会话行垂直间距压缩到 10px");
+  const buttonRule = /^\.ust-btn\s*\{([^}]*)\}/m.exec(css);
+  assert.ok(buttonRule && /min-height\s*:\s*36px/.test(buttonRule[1]), "紧凑入口仍保留 36px 操作高度");
+
+  await h.click("选择模型 model-a");
+  await h.click(projectAria(h, paths.ALPHA));
+  const detailMore = h.find((node) => h.hasClass(node, "ust-drill-more"));
+  assert.ok(detailMore, "会话明细仍有加载更多入口");
+  assert.equal(h.hasClass(detailMore, "ust-btn--ghost"), false, "会话明细按钮样式保持原样");
+  assert.equal(h.hasClass(h.findByClass("ust-top-sessions"), "ust-drill--ranking"), false, "明细视图不继承排行榜专属布局");
 });
 
 // ── 运行 ────────────────────────────────────────────────────

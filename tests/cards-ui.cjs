@@ -26,6 +26,7 @@ const view = () => ({ algorithm: 'adaptive-v1', base: 100, error: null, cards: [
   assert.equal(h.requests('/api/usage-stats/cards/upgrade').length, 0, '不能自动升级');
   await h.click('卡册');
   assert.ok(h.findByClass('ust-album'));
+  assert.equal(h.findByText('Claude 素材与许可')?.props.href, '/api/usage-stats/card-assets/SOURCE.claude.md');
   assert.equal(h.nodesOfClass('ust-card-back').length, 2);
   assert.equal(h.findByText('尚未达标').props.disabled, true);
   assert.ok(h.text().includes('个人日用量基准：100'));

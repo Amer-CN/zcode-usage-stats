@@ -29,7 +29,7 @@ body[data-theme="light"]{color-scheme:light;--desk:#e9edf3;--ink:#1a2942;--muted
 /* Artwork and every mask over it share one geometry, chosen by composition. */
 .character,.character-finish,.character-pearl,.character-gloss{left:var(--art-left);top:var(--art-top);width:var(--art-width);height:var(--art-height);clip-path:var(--art-clip)}
 .character{filter:drop-shadow(0 5px 4px #03152a52)}
-.character-finish{position:absolute;mask-image:url('deepseek-classic-cutout.png');mask-size:100% 100%;mask-repeat:no-repeat;pointer-events:none}
+.character-finish{position:absolute;mask-image:var(--art-alpha);mask-size:100% 100%;mask-repeat:no-repeat;pointer-events:none}
 .edition{text-shadow:0 1px 3px #03152a}
 .character-finish .holo-card__sparkle{opacity:calc(.05 + var(--distance)*.07);mix-blend-mode:screen;filter:saturate(.65) contrast(1.25);mask-image:linear-gradient(to bottom,#0006 0%,transparent 20% 29%,#0009 39%,#0006 75%,transparent 86%)}
 .character-finish .directional-sheen{opacity:calc(.07 + var(--distance)*.1);mask-image:linear-gradient(to bottom,#000b 0%,transparent 20% 29%,#000b 39%,#0009 75%,transparent 86%)}

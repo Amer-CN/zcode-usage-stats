@@ -183,7 +183,7 @@ async function trendCalloutFailure({ viewport, kind, peakIndex }) {
 		await h.mount();
 		await h.click(kind === "hour" ? "今天" : "全部");
 
-		const svg = h.find((node) => node.host === "svg" && node.props["aria-label"] === "用量趋势折线图");
+		const svg = h.find((node) => node.host === "svg" && node.props["aria-label"] === "用量趋势柱状图");
 		assert.ok(svg, `${kind} @${viewport}: trend SVG exists`);
 		const callout = h.find((node) => h.hasClass(node, "ust-callout") && h.textOf(node) === WIDEST_COMPACT_LABEL);
 		assert.ok(callout, `${kind} @${viewport}: widest compact peak callout exists`);

@@ -36,6 +36,18 @@ const { pathToFileURL } = require('node:url');
     assert.equal(familyOf('').key, 'unknown');
   });
 
+  check('精确模型优先于冲突供应商前缀，Claude 三支归同一家族', () => {
+    assert.deepEqual([
+      'deepseek/claude-sonnet-4-6',
+      'gpt/claude-opus-4-6',
+      'provider/claude-haiku-4-5',
+    ].map((model) => familyOf(model).key), ['claude', 'claude', 'claude']);
+    assert.equal(familyOf('provider/custom-model-v1').key, 'custom');
+    assert.equal(familyOf('opus').key, 'opus');
+    assert.equal(familyOf('sonnet').key, 'sonnet');
+    assert.equal(familyOf('haiku').key, 'haiku');
+  });
+
   check('B 取有用量日子的中位数；d 过滤 1% B 以下的日子', () => {
     const days = mkDays(10, 100, 0.5); // B=100.5，glm 每天 0.5 < 1.005
     const m = familyMetrics(days);
@@ -100,6 +112,45 @@ const { pathToFileURL } = require('node:url');
     assert.equal(view.cards[0].next.ready, false);
   });
 
+  check('Claude 模型共用一张已制作卡面，保留逐级手动升级和其他家族卡背', () => {
+    const days = Array.from({ length: 150 }, (_, index) => ({
+      date: new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),
+      total: 100,
+      byModel: [
+        { model: 'gpt/claude-opus-4-6', total: 50 },
+        { model: 'deepseek/claude-sonnet-4-6', total: 20 },
+        { model: 'claude-haiku-4-5', total: 10 },
+        { model: 'glm-4.6', total: 20 },
+      ],
+    }));
+    let view = buildCards(days, null);
+    assert.deepEqual(view.cards.map((card) => [card.key, card.artwork]), [['claude', true], ['glm', false]]);
+    assert.equal(view.cards[0].tier, 'N');
+    assert.equal(view.cards[0].total, 12000);
+    assert.deepEqual(view.cards[0].next, { tier: 'R', days: 7, equiv: 5, ready: true });
+    assert.equal(checkUpgrade('N', 'UR', view.cards[0]).reason, 'skip');
+    view = buildCards(days, normalizeCardState({ families: { claude: { tier: 'R', history: [] } } }));
+    assert.equal(view.cards[0].tier, 'R');
+    assert.deepEqual(view.cards[0].next, { tier: 'SR', days: 15, equiv: 15, ready: true });
+  });
+
+  check('模型家族重分类时保留此前手动获得的最高等级', () => {
+    const days = [{ date: '2026-12-01', total: 100, byModel: [{ model: 'deepseek/claude-sonnet-4-6', total: 100 }] }];
+    const saved = normalizeCardState({ revision: 4, families: {
+      deepseek: { tier: 'SSR', history: [{ tier: 'R', at: 1 }, { tier: 'SR', at: 2 }, { tier: 'SSR', at: 3 }] },
+    } });
+    const view = buildCards(days, saved);
+    assert.deepEqual(view.cards.map((card) => [card.key, card.tier]), [['claude', 'SSR']]);
+    const migrated = core.preserveReclassifiedCardTiers(days, saved);
+    assert.equal(migrated.families.claude.tier, 'SSR');
+    assert.deepEqual(migrated.families.claude.history, saved.families.deepseek.history);
+    assert.equal(migrated.families.deepseek.tier, 'SSR', '源家族历史仍保留');
+    const noDowngrade = buildCards(days, normalizeCardState({ families: {
+      deepseek: { tier: 'SSR', history: [] }, claude: { tier: 'SR', history: [] },
+    } }));
+    assert.equal(noDowngrade.cards[0].tier, 'SSR', '新家族已有较低等级时也不覆盖成较低等级');
+  });
+
   check('状态规整：非法等级 / 键 / 历史丢弃', () => {
     const s = normalizeCardState({ families: { deepseek: { tier: 'PR', history: [{ tier: 'R', at: 1 }, { tier: 'X', at: 2 }] }, '../x': { tier: 'R' } } });
     assert.equal(s.algorithm, 'adaptive-v1');
@@ -114,6 +165,14 @@ const { pathToFileURL } = require('node:url');
     assert.equal(v.revision, 3);
     assert.deepEqual(v.cards.map((c) => [c.key, c.tier]), [['constructor', 'R']]);
     assert.equal(buildCards(days, null).cards[0].tier, 'N');
+  });
+
+  check('极大有限计数在家族累计与 B/d/e 中保持有限', () => {
+    const view = familyMetrics([{ date: '2026-12-01', total: 1e308,
+      byModel: [{ model: 'deepseek-v4', total: 1e308 }, { model: 'deepseek-chat', total: 1e308 }] }]);
+    assert.equal(view.base, Number.MAX_SAFE_INTEGER);
+    assert.equal(view.families[0].total, Number.MAX_SAFE_INTEGER);
+    assert.ok(Number.isFinite(view.families[0].equivDays));
   });
 
   check('空数据不崩溃', () => {

@@ -133,7 +133,7 @@ function loadPlugin() {
     requestAnimationFrame: (fn) => fn(),
     ResizeObserver: class { constructor(cb) { this.cb = cb; } observe() { this.cb(); } disconnect() {} },
     Math, Date, Number, String, Array, Object, Map, Set, JSON, console, isNaN, parseInt, parseFloat, Symbol, Boolean, Error,
-    AbortController,
+    AbortController, URLSearchParams,
   };
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
@@ -199,7 +199,7 @@ ${css}</style></head><body${bodyAttr}><div id="frame">${html.join('')}</div></bo
   const out = path.join(__dirname, 'preview-' + THEME + '-' + WIDTH + '.html');
   fs.writeFileSync(out, page, 'utf8');
   const s = html.join('');
-  assert.ok(/<span[^>]*class="ust-tab active"[^>]*>近 30 天<\/span>/.test(s),
+  assert.ok(/<(?:span|button)[^>]*class="ust-tab active"[^>]*>近 30 天<\/(?:span|button)>/.test(s),
     '静态预览必须从 localStorage 恢复最近 30 天，避免 today 回退破坏多日几何夹具');
   const nan = (s.match(/NaN/g) || []).length;
   console.log('W=' + WIDTH, 'bytes=' + page.length, 'NaN=' + nan,

@@ -7,7 +7,8 @@
   'use strict';
   const {mountCard,depthOf,writeLight,installMaterials}=window.ModelCard;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-  const REST='perspective(850px) rotateX(0deg) rotateY(0deg) scale3d(1,1,1)';
+  const PERSPECTIVE=850;
+  const REST=`perspective(${PERSPECTIVE}px) rotateX(0deg) rotateY(0deg) scale3d(1,1,1)`;
   // Spring settings from pokemon-cards-css Card.svelte, in Svelte's per-60fps-frame units.
   // SNAP / POPOVER are tightened from the reference (.01/.06 and .033/.45) after user
   // review: the return read as too slow and wobbly. 90% of the return now takes ~0.6s.
@@ -34,17 +35,22 @@
     const unit={root,card:q('.card-controller'),scene:q('.scene'),presenter:q('.card-presenter'),
       rotation:q('.card-popover-rotation'),scale:q('.card-scale'),surface:root.parentElement,
       figure:root.closest('.surface-study')||root.parentElement,pose:{x:.5,y:.5},inView:true,
-      spring:{x:.5,y:.5,tx:.5,ty:.5,vx:0,vy:0,opts:INTERACT,mass:1,recovery:0},
-      live:true,firstPopover:true,closing:false,opened:false,suppressUntil:0,zoomGeneration:0,present:null};
+      spring:{x:.5,y:.5,tx:.5,ty:.5,vx:0,vy:0,bearing:.5,targetBearing:.5,vb:0,opts:INTERACT,mass:1,recovery:0},
+      live:true,firstPopover:true,closing:false,opened:false,turning:false,suppressUntil:0,present:null,move:null,turn:null,returnGeneration:0};
     const flat=root.dataset.flat==='true',strength=flat?0:1.2;
     unit.scene.classList.toggle('is-flat',flat);
     unit.scene.style.setProperty('--depth-scale',String(strength));
     const depth=plane=>depthOf(root.dataset.depthKey||root.dataset.comp,plane.dataset.plane);
-    unit.scene.querySelectorAll('[data-plane]').forEach(plane=>plane.style.setProperty('--z',`${depth(plane)*strength}px`));
+    unit.scene.querySelectorAll('[data-plane]').forEach(plane=>{
+      const z=depth(plane)*strength;
+      plane.style.setProperty('--z',`${z}px`);
+      plane.style.setProperty('--rest-scale',String(PERSPECTIVE/(PERSPECTIVE-z)));
+    });
     [...unit.scene.querySelectorAll(':scope>.plane')].sort((a,b)=>depth(a)-depth(b)).forEach(plane=>unit.scene.appendChild(plane));
     unit.card.setAttribute('aria-label',`${unit.card.getAttribute('aria-label')} 点击或 Enter 取出，再次操作或 Escape 收回。`);
     root.dataset.live='true';
     unit.card.style.transform=REST;
+    syncRaster(unit);
     return unit;
   });
   let active=null,hovered=null,drag=null,springFrame=null,lastTick=0,scrollFrame=null,centerTimer=null;
@@ -61,6 +67,17 @@
   const motion=()=>!reduced.matches&&!document.hidden;
   const allowed=unit=>motion()&&unit.live&&(unit.inView||active===unit)&&(!active||active===unit);
   function status(){document.body.dataset.vendoredReady=String(units.some(unit=>Boolean(unit.card.vanillaTilt)));}
+  // The card never leaves its 3D chain and the portrait never swaps elements, so
+  // rest, hover and tilt all show one promoted layer carrying one bitmap. A flat
+  // 2D resting projection read sharper on its own, but the demote/re-promote at
+  // hover swapped a full-resolution print for the motion canvas, which read as a
+  // different card appearing under the pointer.
+  function syncRaster(unit){
+    const active=Boolean(unit.root.closest('.ust-flight'))||!unit.scene.classList.contains('is-flat');
+    const changed=unit.scene.classList.contains('is-raster-active')!==active;
+    unit.scene.classList.toggle('is-raster-active',active);
+    if(changed)unit.card.dispatchEvent(new Event('cardGeometryChange'));
+  }
   function stopSprings(unit){if(unit)springing.delete(unit);else springing.clear();}
   function applyPose(unit,x,y){
     const tilt=unit.card.vanillaTilt;
@@ -69,12 +86,20 @@
     tilt.updateCall=null;
     tilt.event={clientX:tilt.left+tilt.width*x,clientY:tilt.top+tilt.height*y};
     tilt.update();
-    if(unit.root.dataset.flat!=='true')writeLight(unit.root,clamp(x),clamp(y));
+    if(unit.root.dataset.flat!=='true'){
+      writeLight(unit.root,clamp(x),clamp(y));
+      // atan2 of the last few subpixel pose samples can flip by half a turn.
+      // The still-visible foil follows its own continuous heading instead.
+      unit.root.style.setProperty('--edge',`${(((unit.spring.bearing%1+1)%1)*360).toFixed(2)}deg`);
+    }
+    syncRaster(unit);
   }
   function aim(unit,x,y,opts=INTERACT,soft=0){
     const s=unit.spring;
     if(opts!==SNAP)clearTimeout(unit.restTimer);
     s.tx=clamp(x);s.ty=clamp(y);s.opts=opts;
+    const bearing=s.tx===.5&&s.ty===.5?.5:Math.atan2(s.tx-.5,.5-s.ty)/(2*Math.PI);
+    s.targetBearing=bearing+Math.round(s.bearing-bearing);
     if(soft){s.mass=0;s.recovery=1/(soft*60);}
     unit.pose={x:s.tx,y:s.ty};
     springing.add(unit);
@@ -93,9 +118,10 @@
         s.mass=Math.min(1,s.mass+s.recovery*step);
         s.vx+=(s.opts.stiffness*(s.tx-s.x)-s.opts.damping*s.vx)*s.mass*step;s.x+=s.vx*step;
         s.vy+=(s.opts.stiffness*(s.ty-s.y)-s.opts.damping*s.vy)*s.mass*step;s.y+=s.vy*step;
+        s.vb+=(s.opts.stiffness*(s.targetBearing-s.bearing)-s.opts.damping*s.vb)*s.mass*step;s.bearing+=s.vb*step;
       }
-      const settled=Math.max(Math.abs(s.tx-s.x),Math.abs(s.ty-s.y),Math.abs(s.vx),Math.abs(s.vy))<.0005;
-      if(settled){s.x=s.tx;s.y=s.ty;s.vx=0;s.vy=0;springing.delete(unit);}
+      const settled=Math.max(Math.abs(s.tx-s.x),Math.abs(s.ty-s.y),Math.abs(s.targetBearing-s.bearing),Math.abs(s.vx),Math.abs(s.vy),Math.abs(s.vb))<.0005;
+      if(settled){s.x=s.tx;s.y=s.ty;s.bearing=s.targetBearing;s.vx=s.vy=s.vb=0;springing.delete(unit);}
       applyPose(unit,s.x,s.y);
       if(settled&&s.tx===.5&&s.ty===.5)suspend(unit);
     });
@@ -104,12 +130,13 @@
   function setPose(unit,x,y){if(allowed(unit))aim(unit,x,y);}
   function centerSpring(unit){
     stopSprings(unit);clearTimeout(unit.restTimer);
-    Object.assign(unit.spring,{x:.5,y:.5,tx:.5,ty:.5,vx:0,vy:0,mass:1,recovery:0});unit.pose={x:.5,y:.5};
+    Object.assign(unit.spring,{x:.5,y:.5,tx:.5,ty:.5,vx:0,vy:0,bearing:.5,targetBearing:.5,vb:0,mass:1,recovery:0});unit.pose={x:.5,y:.5};
   }
   function destroyTilt(unit){
     centerSpring(unit);
     if(unit.card.vanillaTilt)unit.card.vanillaTilt.destroy();
     unit.card.style.transform=REST;
+    syncRaster(unit);
     unit.card.dispatchEvent(new Event('cardGeometryChange'));
     status();
   }
@@ -161,78 +188,81 @@
       unit.card.setAttribute('aria-expanded',String(chosen&&!unit.closing));
     });
   }
-  // Chromium rasters a layer whose transform has perspective (the tilt) at device
-  // scale only; an ancestor scale() does not raise it. So a scaled popover shows a
-  // 1x bitmap magnified the moment the card tilts. Once the popover stops moving,
-  // the card takes its real size through zoom and the presenter keeps only the
-  // translate; before any new motion the equivalent transform is restored.
-  function zoomIn(unit){
-    const generation=++unit.zoomGeneration;
-    getComputedStyle(unit.presenter).transform;
-    const motions=[...unit.presenter.getAnimations(),...unit.rotation.getAnimations()].map(animation=>animation.finished);
-    Promise.allSettled(motions).then(()=>{
-      if(unit.zoomGeneration!==generation||!unit.opened||unit.closing||!unit.present)return;
-      const {x,y,scale,width,height}=unit.present;
-      unit.presenter.style.transition='none';
-      unit.presenter.style.transform=`translate3d(${Math.round(x+(1-scale)*width/2)}px,${Math.round(y+(1-scale)*height/2)}px,0)`;
-      unit.scale.style.setProperty('--card-zoom',String(Number(unit.root.dataset.baseScale||1)*scale));
-      unit.root.dataset.presentZoom='true';
-      unit.card.vanillaTilt?.updateElementPosition();
-      unit.card.dispatchEvent(new Event('cardGeometryChange'));
-    });
-  }
-  function zoomOut(unit){
-    unit.zoomGeneration++;
-    if(unit.root.dataset.presentZoom!=='true')return;
-    unit.presenter.style.transition='none';
-    if(unit.present)unit.presenter.style.transform=`translate3d(${unit.present.x}px,${unit.present.y}px,0) scale(${unit.present.scale})`;
-    unit.scale.style.removeProperty('--card-zoom');
-    delete unit.root.dataset.presentZoom;
-    getComputedStyle(unit.presenter).transform;
-    unit.card.vanillaTilt?.updateElementPosition();
+  // Lay out the print (including its 3D back and rotation pivot) at viewing size
+  // before takeoff. The presenter only moves a downscaled copy toward 1:1.
+  function travel(unit,from,to,motion){
+    unit.move?.cancel();
+    unit.presenter.style.transform=to;
+    unit.move=motion?unit.presenter.animate([{transform:from},{transform:to}],motion):null;
+    return unit.move?.finished;
   }
   function center(unit,animate=true){
     if(!unit||!unit.opened||unit.closing)return;
-    zoomOut(unit);
     const rect=unit.root.getBoundingClientRect();
+    if(!rect.width||!rect.height)return;
     const width=document.documentElement.clientWidth,height=window.innerHeight;
     // Whole-pixel final width and offsets keep the settled card on the pixel grid.
     const fit=Math.min(width*.9/rect.width,height*.9/rect.height,1.75);
     const scale=Math.max(1,Math.floor(rect.width*fit))/rect.width;
     const x=Math.round(width/2-rect.left-rect.width/2),y=Math.round(height/2-rect.top-rect.height/2);
-    unit.present={x,y,scale,width:rect.width,height:rect.height};
-    unit.presenter.style.transition=animate&&!reduced.matches?`transform ${presentMotion.duration}ms ${presentMotion.easing}`:'none';
-    unit.presenter.style.transform=`translate3d(${x}px,${y}px,0) scale(${scale})`;
-    const previous=Number(unit.root.dataset.presentScale||1);
+    const zoom=Number(unit.root.dataset.baseScale||1)*scale;
+    const target=`translate3d(${x+(1-scale)*rect.width/2}px,${y+(1-scale)*rect.height/2}px,0) scale(1)`;
+    if(unit.present?.target===target&&unit.present.zoom===zoom)return;
+    const previous=unit.present;
+    let from=previous?getComputedStyle(unit.presenter).transform:null;
+    const pose=unit.present={target,zoom,width:rect.width*scale,height:rect.height*scale,
+      home:`translate3d(0px,0px,0) scale(${rect.width/(rect.width*scale)})`};
+    if(previous&&from&&Math.abs(previous.width-pose.width)>.01){
+      const matrix=new DOMMatrix(from);
+      matrix.scaleSelf(previous.width/pose.width,previous.height/pose.height,1);
+      from=matrix.toString();
+    }
+    unit.presenter.style.transformOrigin='0 0';
+    unit.presenter.style.width=`${pose.width}px`;
+    unit.presenter.style.height=`${pose.height}px`;
+    unit.scale.style.setProperty('--card-zoom',String(zoom));
     unit.root.dataset.presentScale=String(scale);
-    if(Math.abs(previous-scale)>.001)unit.card.dispatchEvent(new Event('cardGeometryChange'));
-    zoomIn(unit);
+    delete unit.root.dataset.presentZoom;
+    const moved=travel(unit,from||pose.home,target,animate&&!reduced.matches?presentMotion:null);
+    unit.card.dispatchEvent(new Event('cardGeometryChange'));
+    Promise.allSettled([moved,unit.turn?.finished]).then(()=>{
+      if(unit.present!==pose||unit.closing||!unit.opened||!unit.root.isConnected)return;
+      unit.root.dataset.presentZoom='true';
+      unit.card.vanillaTilt?.updateElementPosition();
+    });
   }
   function settleClose(unit){
     if(!unit.closing)return;
-    clearTimeout(unit.closeTimer);unit.closing=false;unit.opened=false;
-    unit.presenter.style.transition='none';unit.presenter.style.transform='';
-    unit.rotation.style.transition='none';unit.rotation.style.transform='';
+    unit.returnGeneration++;
+    unit.closing=false;unit.opened=false;unit.present=null;unit.turning=false;
+    syncRaster(unit);
+    unit.move?.cancel();unit.move=null;unit.turn?.cancel();unit.turn=null;
+    unit.presenter.style.transform='';unit.presenter.style.width='';unit.presenter.style.height='';
+    unit.presenter.style.transformOrigin='';unit.scale.style.removeProperty('--card-zoom');
     unit.root.classList.remove('is-popover','is-closing');
     unit.root.dataset.presentScale='1';
+    delete unit.root.dataset.presentZoom;
     if(active===unit)active=null;
+    syncRaster(unit);
     activeState();unit.card.dispatchEvent(new Event('cardGeometryChange'));
     rest(unit,true,100);
   }
   function close(unit=active,immediate=false){
     if(!unit?.opened)return;
-    clearTimeout(centerTimer);releaseDrag();zoomOut(unit);unit.present=null;
+    if(unit.closing){if(immediate)settleClose(unit);return;}
+    clearTimeout(centerTimer);releaseDrag();
     unit.closing=true;unit.root.classList.add('is-closing');activeState();
-    // The wrapper is still anchored to the current list slot, not its opening rect.
-    const instant=immediate||reduced.matches;
-    unit.presenter.style.transition=instant?'none':`transform ${retreatMotion.duration}ms ${retreatMotion.easing}`;
-    unit.presenter.style.transform='';
-    // 360deg is visually identity: reset without a reverse second revolution.
-    unit.rotation.getAnimations().forEach(animation=>animation.cancel());
-    unit.rotation.style.transition='none';unit.rotation.style.transform='';
+    if(immediate||reduced.matches||!unit.present){stopSprings(unit);settleClose(unit);return;}
+    // If interrupted mid-turn, retrace only the visible part instead of snapping
+    // to the front. The slot remains the anchor even if the user scrolls.
+    if(unit.turn?.playState==='running')unit.turn.reverse();
+    const generation=++unit.returnGeneration;
+    const moved=travel(unit,getComputedStyle(unit.presenter).transform,unit.present.home,retreatMotion);
     unit.card.dispatchEvent(new Event('cardGeometryChange'));
-    if(instant){stopSprings(unit);settleClose(unit);}
-    else{rest(unit,true,100);unit.closeTimer=setTimeout(()=>settleClose(unit),retreatMotion.duration+40);}
+    rest(unit,true,100);
+    Promise.allSettled([moved,unit.turn?.finished]).then(()=>{
+      if(generation===unit.returnGeneration&&unit.root.isConnected)settleClose(unit);
+    });
   }
   function open(unit){
     if(document.hidden||active||!unit.inView)return;
@@ -247,8 +277,12 @@
     if(first){
       unit.root.dataset.flipCount=String(Number(unit.root.dataset.flipCount||0)+1);
       unit.rotation.style.transition='none';unit.rotation.style.transform='';
-      unit.rotation.animate(flipFrames,{duration:presentMotion.duration,easing:presentMotion.easing}).finished
-        .then(()=>unit.card.dispatchEvent(new Event('cardGeometryChange')),()=>{});
+      unit.turning=true;syncRaster(unit);
+      unit.turn=unit.rotation.animate(flipFrames,{duration:presentMotion.duration,easing:presentMotion.easing});
+      unit.turn.finished.then(()=>{
+        unit.turning=false;syncRaster(unit);
+        if(unit.root.isConnected)unit.card.dispatchEvent(new Event('cardGeometryChange'));
+      },()=>{});
     }
     center(unit,true);
     // As in pokemon-cards-css: keep the current tilt through the first turn, then drift back.
@@ -259,9 +293,28 @@
   function toggle(unit){if(active===unit){if(!unit.closing)close(unit);}else if(!active)open(unit);}
   function resizeUnit(unit){
     const ratio=unit.root.getBoundingClientRect().width/340;
+    const changed=Math.abs(Number(unit.root.dataset.baseScale||1)-ratio)>.001;
     unit.scale.style.setProperty('--card-scale',String(ratio));
     unit.root.dataset.baseScale=String(ratio);
     unit.card.vanillaTilt?.updateElementPosition();
+    if(unit.present&&(unit.opened||unit.closing)){
+      const rootRect=unit.root.getBoundingClientRect();
+      unit.root.dataset.presentScale=String(unit.present.width/rootRect.width);
+      unit.scale.style.setProperty('--card-zoom',String(unit.present.width/340));
+      unit.present.zoom=unit.present.width/340;
+      const home=`translate3d(0px,0px,0) scale(${rootRect.width/unit.present.width})`;
+      if(home!==unit.present.home){
+        unit.present.home=home;
+        if(unit.closing){
+          const generation=++unit.returnGeneration;
+          const moved=travel(unit,getComputedStyle(unit.presenter).transform,home,reduced.matches?null:retreatMotion);
+          Promise.allSettled([moved,unit.turn?.finished]).then(()=>{
+            if(generation===unit.returnGeneration&&unit.closing&&unit.root.isConnected)settleClose(unit);
+          });
+        }
+      }
+    }
+    if(!changed)return;
     unit.card.dispatchEvent(new Event('cardGeometryChange'));
   }
   const resize=new ResizeObserver(()=>{
@@ -290,7 +343,11 @@
     document.body.classList.toggle('paused',reduced.matches||document.hidden);
     units.forEach(unit=>unit.root.classList.toggle('is-document-hidden',document.hidden));
     if(document.hidden){close(active,true);units.forEach(destroyTilt);clearTimeout(centerTimer);}
-    else if(reduced.matches){units.forEach(destroyTilt);if(active){active.rotation.getAnimations().forEach(a=>a.finish());active.rotation.style.transition='none';active.rotation.style.transform='';center(active,false);}}
+    else if(reduced.matches){
+      units.forEach(destroyTilt);
+      if(active?.closing)settleClose(active);
+      else if(active){active.turn?.finish();active.move?.finish();center(active,false);}
+    }
     else if(active||hovered)initialize(active||hovered);
     status();
   }

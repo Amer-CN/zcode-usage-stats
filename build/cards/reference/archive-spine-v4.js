@@ -27,7 +27,6 @@
     plaque.classList.add('usage-plaque-plane');
     plaque.innerHTML = '<span class="usage-plaque"></span>';
     contours(plaque, [plaque.firstElementChild], 1.1);
-    root.querySelector('.card-controller').setAttribute('aria-label', 'DeepSeek 鲸鱼娘 UR 收藏卡，累计 TOKEN 223.41 亿，示例用量。');
     root.dataset.collectibleReady = 'true';
     return root;
   };

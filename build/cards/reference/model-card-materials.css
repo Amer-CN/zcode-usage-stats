@@ -13,6 +13,7 @@
 [data-comp="window"] .distant-plane,[data-comp="window"] .back-type-plane,[data-comp="window"] .frame-finish{display:none}
 [data-comp="window"] .art-window{border:2px solid #dce8f1c4;box-shadow:0 0 0 1px #0b20375c,inset 0 0 0 1px #0b20375c}
 .character-art{position:absolute;inset:0;display:block;isolation:isolate}
+.character-reflect{position:absolute;inset:0}
 .character-pearl,.character-gloss,.foil-glints,.window-scan{position:absolute;display:none;pointer-events:none}
 .foil-glints,.window-scan{inset:0}
 [data-comp="window"] .character-finish,[data-comp="fullart"] .character-finish,[data-reflect="ready"] .character-finish{display:none}
@@ -60,8 +61,8 @@
 [data-tier="PR"] .ledger{background:linear-gradient(115deg,#fff0 0 38%,#ffcde85c 46%,#c4ecff66 54%,#fff0 62%) calc(50% - var(--px)*140%) 50%/260% 100%,linear-gradient(115deg,#e7edf2,#d2deea 68%,#c6d5e4)}
 /* Pearl: fine pink/lavender/sky bands on white fabric, never gold or mint.
    Gloss: one specular band that stays inside the visible art (y 30–370px). */
-[data-reflect="ready"] [data-tier="PR"] .character-pearl{display:block;background:repeating-linear-gradient(115deg,#ffdcf0 0,#ecdcff 46px,#dcefff 92px,#f7e4ff 138px,#ffdcf0 184px) calc(var(--px)*-260px) calc(var(--py)*-200px);mix-blend-mode:multiply;opacity:calc(.13 + var(--distance)*.28)}
-[data-reflect="ready"] [data-tier="PR"] .character-gloss{display:block;background:linear-gradient(160deg,#fff0 0 46%,#bfeaff8c 48.6%,#fffffff2 50%,#dccfff99 51.4%,#fff0 54% 100%) 0 calc(-404px + var(--py)*340px + var(--px)*80px)/100% 1208px no-repeat;mix-blend-mode:screen;opacity:calc(.16 + var(--distance)*.58)}
+[data-reflect="ready"][data-tier="PR"] .character-pearl{display:block;background:repeating-linear-gradient(115deg,#ffdcf0 0,#ecdcff 46px,#dcefff 92px,#f7e4ff 138px,#ffdcf0 184px) calc(var(--px)*-260px) calc(var(--py)*-200px);mix-blend-mode:multiply;opacity:calc(.13 + var(--distance)*.28)}
+[data-reflect="ready"][data-tier="PR"] .character-gloss{display:block;background:linear-gradient(160deg,#fff0 0 46%,#bfeaff8c 48.6%,#fffffff2 50%,#dccfff99 51.4%,#fff0 54% 100%) 0 calc(-404px + var(--py)*340px + var(--px)*80px)/100% 1208px no-repeat;mix-blend-mode:screen;opacity:calc(.16 + var(--distance)*.58)}
 /* Two broad gratings travel in opposite directions. The mask keeps the
    beam inside the foil plane instead of washing over the face or labels. */
 :is([data-tier="PR"],[data-tier="N"],[data-tier="R"],[data-tier="SR"]) .foil-clip::before,:is([data-tier="PR"],[data-tier="N"],[data-tier="R"],[data-tier="SR"]) .foil-clip::after{display:none}
@@ -126,7 +127,7 @@
 
 .identity{top:22px;left:23px;right:23px;align-items:flex-start;gap:12px;text-shadow:0 1px 3px #031728b3}
 .identity>.brand-lockup{position:relative;display:grid;grid-template-columns:16px max-content;grid-template-rows:21px 10px;column-gap:5px;row-gap:3px;height:auto;padding:0;color:#eaf0ec}
-.brand-icon{grid-column:1;grid-row:1;align-self:center;width:16px;height:14px;background:#ded9c9;mask:url("deepseek-fish-logo.svg") center/contain no-repeat}
+.brand-icon{grid-column:1;grid-row:1;align-self:center;width:16px;height:14px;background:#ded9c9;mask:var(--model-relief) center/contain no-repeat}
 .brand-lockup strong{grid-column:2;grid-row:1;margin:0;align-self:center;font:600 15px/1.1 CardCinzel,serif;letter-spacing:-.02em;color:#ede8d9}
 .brand-lockup .edition{position:static;grid-column:1/3;grid-row:2;margin:0;font:500 8px/1.1 var(--body);letter-spacing:.12em;color:#ccdcda;white-space:nowrap}
 .identity>.model-tag{position:relative;top:auto;right:auto;min-width:0;height:auto;padding:0;font:500 18px/1.3 var(--body);letter-spacing:.1em;color:#f4efe2;white-space:nowrap;background:none;border:0;clip-path:none;box-shadow:none}

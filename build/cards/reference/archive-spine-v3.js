@@ -44,7 +44,6 @@
     scene.insertBefore(ledge, scene.querySelector('[data-plane="archiveReadout"]'));
     scene.insertBefore(scene.querySelector('[data-plane="archiveTrace"]'), scene.querySelector('.character-plane'));
     scene.querySelector('.archive-stock-shade')?.remove();
-    root.querySelector('.card-controller').setAttribute('aria-label', '铂银切边与前景底沿设计稿：DeepSeek 鲸鱼娘，UR，223.41 亿累计 TOKEN 示例用量。平面时角色名位于人物前方，立体时人物局部遮挡角色名；人物下部延伸到实体卡底后方。拖拽或用方向键改变视角，Escape 回正。');
     root.dataset.silverReady = 'true';
     return root;
   };

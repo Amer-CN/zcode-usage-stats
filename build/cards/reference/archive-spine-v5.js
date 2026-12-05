@@ -39,6 +39,7 @@
   card.mountCard=(root,main)=>{
     mount(root,main);
     const profile=PROFILES[root.dataset.displayTier]||PROFILES.UR;
+    const material=card.materialOf(root.dataset.model);
     root.dataset.comp=profile.comp;
     root.dataset.depthKey=profile.code;
     root.dataset.flat=String(Boolean(profile.flat));
@@ -60,20 +61,25 @@
       print.appendChild(frame.querySelector('.ur-art-window'));
       scene.insertBefore(print,scene.querySelector('.character-plane'));
     }
-    const sea=scene.querySelector('.sea-world');
-    if(sea){
+    const world=scene.querySelector('.sea-world,.manuscript-world');
+    if(world){
       const wordmark=document.createElement('span');
       wordmark.className='background-wordmark';
       wordmark.setAttribute('aria-hidden','true');
-      wordmark.innerHTML='<span>DEEP</span><span>SEEK</span>';
-      sea.appendChild(wordmark);
+      material.wordmark.forEach(line=>{
+        const span=document.createElement('span');
+        span.textContent=line;
+        wordmark.appendChild(span);
+      });
+      world.appendChild(wordmark);
     }
     const portrait=scene.querySelector('.character-plane>.character-art>img');
-    if(portrait)portrait.alt=main?'DeepSeek 鲸鱼娘模型角色立绘，蓝发、蓝白长裙与鲸尾':'';
+    if(portrait)portrait.alt=material.alt;
     root.querySelectorAll('.archive-tide').forEach(node=>node.remove());
-    root.querySelector('.card-controller').setAttribute('aria-label',`DeepSeek 鲸鱼娘 ${profile.code} ${profile.name}收藏卡，累计 TOKEN 223.41 亿示例用量，前景文字信息层。`);
+    root.querySelector('.card-controller').setAttribute('aria-label',`${material.brand} ${material.nickname} ${profile.code} ${profile.name}收藏卡，累计 TOKEN 223.41 亿示例用量，前景文字信息层。`);
     window.CardRaster.attach(root);
-    viewport.attach(root,profile.boundary);
+    const boundary=root.dataset.model==='claude'&&profile.code==='UR'?viewport.CLAUDE_UR_HEM:profile.boundary;
+    viewport.attach(root,boundary);
     root.dataset.fullArtReady='true';
     return root;
   };
