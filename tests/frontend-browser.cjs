@@ -22,7 +22,7 @@ const root = path.join(__dirname, '..');
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-frontend-'));
   const debugPort = process.env.FRONTEND_DEBUG_PORT || '';
   const browser = spawn(process.env.CARD_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', [
-    '--headless', '--no-first-run', '--disable-background-timer-throttling', '--remote-debugging-port=' + (debugPort || '0'), '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
+    '--headless', '--no-first-run', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--remote-debugging-port=' + (debugPort || '0'), '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
   let socket;
   try {
     let port;
@@ -52,9 +52,17 @@ const root = path.join(__dirname, '..');
       for (let i = 0; i < 250; i++) {
         assert.deepEqual(errors, [], label);
         if (await ev(expression)) return;
+        // Headless 等待时主动请求合成帧，不修改动画时钟或完成状态。
+        if (i % 10 === 0) await send('Page.captureScreenshot', { format: 'jpeg', quality: 1 });
         await sleep(40);
       }
-      throw Error('Timeout: ' + label);
+      const state = await ev(`({visibility:document.visibilityState,focused:document.hasFocus(),active:document.activeElement?.className,
+        flight:document.querySelector('.ust-flight')?.className,
+        cards:[...document.querySelectorAll('.card-size')].map(node=>({className:node.className,data:{...node.dataset}})),
+        animations:document.getAnimations().slice(0,40).map(animation=>({node:animation.effect?.target?.className,state:animation.playState,pending:animation.pending,time:animation.currentTime,end:animation.effect?.getComputedTiming().endTime}))})`);
+      fs.writeFileSync(path.join(output, 'timeout-state.json'), JSON.stringify({ label, state, errors }, null, 2) + '\n');
+      await capture('timeout');
+      throw Error('Timeout: ' + label + '\n' + JSON.stringify(state));
     };
     const capture = async (name) => {
       const shot = await send('Page.captureScreenshot', { format: 'png' });
@@ -65,9 +73,12 @@ const root = path.join(__dirname, '..');
       assert.deepEqual(result, { document: true, pane: true }, label + ' no horizontal overflow');
     };
     await send('Runtime.enable'); await send('Page.enable');
+    await send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
     await until('Boolean(document.querySelector(".ust-analysis-grid .ust-plot svg"))', 'stats mount');
+    await send('Page.bringToFront');
+    await until('document.visibilityState === "visible"', 'active isolated frontend page');
     assert.deepEqual(await ev('[...document.querySelectorAll(".ust-analysis-grid .ust-insight-tabs button")].map(node=>node.textContent)'), ['模型', '项目'], 'usage distribution switches between models and projects in the existing chart');
     for (const width of [1280, 768, 390, 320]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: width < 560 });

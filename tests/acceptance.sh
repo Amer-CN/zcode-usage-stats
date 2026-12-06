@@ -65,6 +65,7 @@ echo "=== 11. 前端界面与真实 React 验收 ==="
 node tests/frontend-ui.cjs >/dev/null 2>&1; chk $? "右上角维度切换 / 真实会话排行 / 双向原位下钻 / 快照换代"
 if [ -n "$REACT_DIR" ] || [ -n "$CARD_REACT_DIR" ]; then
   node tests/frontend-browser.cjs >/dev/null 2>&1; chk $? "统计与卡册 320–1280 明暗 / 键盘 / 数据表 / 下钻 / 升级 / 空态"
+  node tests/upgrade-sweep-browser.cjs >/dev/null 2>&1; chk $? "升级扫光实际边界 / 像素裁切 / UR 双遍 / 回位 / 重播 / 减少动态"
 else
   echo "  SKIP 前端真实 React 验收（设置 REACT_DIR 或 CARD_REACT_DIR 启用）"
 fi

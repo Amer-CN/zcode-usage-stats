@@ -1379,14 +1379,14 @@ window.__ModuleLoader__.load({
 					element("div", { className: "ust-tierview-head" },
 						element("div", null, element("span", null, card.label), element("h3", null, "历史卡面")),
 						element("button", { type: "button", className: "ust-btn ust-tierview-close", ref: closeRef, onClick: onClose }, "关闭")),
-					element("div", { className: "ust-tierview-stage ust-card-display" + (flying ? " is-flying" : ""), ref: face }, element(CardVisual, { card, tier, serial })),
+					element("div", { className: "ust-tierview-stage ust-card-display" + (flying ? " is-flying" : ""), inert: "", ref: face }, element(CardVisual, { card, tier, serial })),
 					element("div", { className: "ust-tierview-tier", role: "group", "aria-label": "已获得的等级" },
 						CARD_TIERS.map((t, i) => i <= current ? element("button", {
 							key: t, type: "button", "aria-current": t === tier ? "true" : undefined, "aria-label": "查看 " + t + " 卡面",
 							disabled: t === tier, onClick: () => onTier(i - index),
 						}, t) : null)),
 					element("p", { className: "ust-tierview-note" }, tier === card.tier ? "当前等级 · 等级只升不降" : "已获得过的等级 · 卡面按当时等级展示"),
-					index > 0 ? element("button", { type: "button", className: "ust-btn ust-tierview-replay", onClick: () => onReplay(card, CARD_TIERS[index - 1], tier, face.current) },
+					index > 0 ? element("button", { type: "button", className: "ust-btn ust-tierview-replay", disabled: !flightAllowed(), onClick: () => onReplay(card, CARD_TIERS[index - 1], tier, face.current) },
 						"重播 " + CARD_TIERS[index - 1] + " → " + tier + " 动画") : null));
 		}
 		function UpgradeFlight({ flight, onDone }) {
@@ -1401,7 +1401,7 @@ window.__ModuleLoader__.load({
 				let alive = true, skipped = false;
 				const running = new Set(), waiters = new Set();
 				const play = (node, frames, options) => {
-					if (!node) return Promise.resolve();
+					if (!alive || !node) return Promise.resolve();
 					const animation = node.animate(frames, { fill: "forwards", ...options });
 					running.add(animation);
 					if (skipped) animation.finish();
@@ -1429,12 +1429,12 @@ window.__ModuleLoader__.load({
 					play(refs.aura.current, [{ opacity: 1 }, { opacity: 0 }], { duration: 260 });
 					const home = flight.source && flight.source.isConnected ? at(flight.source.getBoundingClientRect()) : { x: 0, y: 0, s: 1 };
 					play(refs.backdrop.current, [{ opacity: 1 }, { opacity: 0 }], { duration: 480, easing: "ease-in" });
-					play(refs.stamp.current, [{ opacity: 1 }, { opacity: 0 }], { duration: 200 });
+					// 落印已在揭晓结束时淡出；回位和失败返回都不能重新点亮目标等级。
 					await play(refs.stage.current, [{ transform: css(center) }, { transform: css(home) }], { duration: 520, easing: "cubic-bezier(.5,0,.2,1)" });
 				};
 				(async () => {
 					play(refs.backdrop.current, [{ opacity: 0 }, { opacity: 1 }], { duration: 380, easing: "ease-out" });
-					// 先让两面的图解码两帧再起跑，避免转身时才解码造成顿一下
+					// 先给两面的挂载与布局两帧时间；这不是图片 decode() 或材质就绪保证。
 					await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 					await play(refs.stage.current, [{ transform: css(start) }, { transform: css(center) }], { duration: 480, easing: "cubic-bezier(.2,.8,.2,1)" });
 					if (!alive) return;
@@ -1463,14 +1463,40 @@ window.__ModuleLoader__.load({
 					if (!alive) return;
 					// 揭晓：等级色扫光（UR 两遍全息）、等级落印、光点迸开
 					setPhase("reveal");
-					play(refs.shine.current, [{ transform: "translateX(-130%) skewX(-16deg)" }, { transform: "translateX(130%) skewX(-16deg)" }], { duration: 760, easing: "ease-in-out", iterations: to === "UR" ? 2 : 1 });
-					play(refs.stamp.current, [
+					const shine = refs.shine.current, box = shine.parentElement, face = box.parentElement;
+					// 飞行 zoom 和卡内景深会改变纸张投影，不能拿起飞前展示位的留白猜扫光边界。
+					const paper = face.querySelector(".frame-plane, .ust-card-back");
+					if (paper) {
+						const bounds = paper.getBoundingClientRect(), origin = face.getBoundingClientRect();
+						const scaleX = origin.width / face.offsetWidth, scaleY = origin.height / face.offsetHeight;
+						const corner = parseFloat(getComputedStyle(face.querySelector(".card-stock") || paper).borderTopLeftRadius) || 0;
+						Object.assign(box.style, {
+							left: (bounds.left - origin.left) / scaleX + "px", top: (bounds.top - origin.top) / scaleY + "px",
+							width: bounds.width / scaleX + "px", height: bounds.height / scaleY + "px", marginLeft: "0px",
+							borderRadius: corner * bounds.width / paper.offsetWidth / scaleX + "px",
+							// 合成光带也按同一圆角裁切，避免混合层在纸边外留下亮线。
+							clipPath: "inset(0 round " + corner * bounds.width / paper.offsetWidth / scaleX + "px)",
+						});
+						// 落印不在 zoom 子树中，须把真实卡心换算回舞台坐标，不能沿用舞台的 50%。
+						const stage = refs.stage.current, stageBounds = stage.getBoundingClientRect();
+						Object.assign(refs.stamp.current.style, {
+							left: (bounds.left + bounds.width / 2 - stageBounds.left) * stage.offsetWidth / stageBounds.width + "px",
+							top: (bounds.top + bounds.height / 2 - stageBounds.top) * stage.offsetHeight / stageBounds.height + "px",
+						});
+					}
+					// 位移百分比以光带自身为基准；UR 只有 90% 宽，须把斜切角也完全移出卡框。
+					const overhang = Math.tan(16 * Math.PI / 180) * shine.offsetHeight / 2 + 1;
+					const sweep = play(shine, [
+						{ opacity: 1, transform: "translateX(" + -Math.ceil(shine.offsetWidth + overhang) + "px) skewX(-16deg)" },
+						{ opacity: 1, transform: "translateX(" + Math.ceil(shine.parentElement.clientWidth + overhang) + "px) skewX(-16deg)" },
+					], { duration: 760, easing: "ease-in-out", iterations: to === "UR" ? 2 : 1, fill: "none" });
+					const stamp = play(refs.stamp.current, [
 						{ opacity: 0, transform: "scale(2.6) rotate(-10deg)", filter: "blur(6px)", easing: "cubic-bezier(.2,1.5,.4,1)" },
 						{ opacity: 1, transform: "scale(1) rotate(-6deg)", filter: "blur(0)", offset: 0.4 },
 						{ opacity: 1, transform: "scale(1) rotate(-6deg)", filter: "blur(0)", offset: 0.72 },
 						{ opacity: 0, transform: "scale(1.12) rotate(-6deg)", filter: "blur(2px)" },
 					], { duration: 1100 });
-					await wait(to === "UR" ? 1500 : 1100);
+					await Promise.all([sweep, stamp]);
 					if (!alive) return;
 					await flyHome();
 					if (alive) onDone(result);
@@ -1571,7 +1597,7 @@ window.__ModuleLoader__.load({
 			// 重播：不发请求、不改等级，只把卡从查看器里取出来演一遍再放回
 			const replay = (card, from, to, host) => {
 				const source = host && host.classList && host.classList.contains("ust-card-display") ? host : host && host.querySelector ? host.querySelector(".ust-card-display") : null;
-				if (!source || typeof source.animate !== "function" || flight) return;
+				if (!source || typeof source.animate !== "function" || flight || !flightAllowed()) return;
 				setFlight({ id: Date.now(), card, from, to, rect: source.getBoundingClientRect(), source, serial: cards.indexOf(card) + 1, result: Promise.resolve({ ok: true }), replay: true });
 			};
 			const openViewer = (card, tier) => { setViewing({ card, tier }); };
