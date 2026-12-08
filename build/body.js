@@ -1346,7 +1346,7 @@ window.__ModuleLoader__.load({
 				element("span", { className: "ust-card-back-seal", "aria-hidden": "true" }, (String(card.label).match(/[A-Za-z0-9一-鿿]/) || ["?"])[0].toUpperCase()),
 				element("strong", null, card.label),
 				element("span", { className: "ust-card-back-state" }, "卡面待制作"),
-				element("small", null, "用量与等级照常积累"));
+				element("small", null, "用量持续积累；卡面完成且达标后可升级"));
 		}
 		function CardVisual({ card, tier, serial }) {
 			return card.artwork ? element(CollectibleFace, { card: tier === card.tier ? card : { ...card, tier } }) : element(CardBack, { card, tier, serial });
@@ -1569,14 +1569,14 @@ window.__ModuleLoader__.load({
 					});
 					const json = await response.json();
 					if (json.cards) onChange(json.cards);
-					if (!response.ok || !json.ok) return { ok: false, message: json.error === "not-eligible" ? "尚未达到升级条件" : "升级未完成，请刷新后重试" };
+					if (!response.ok || !json.ok) return { ok: false, message: json.error === "not-eligible" ? "尚未达到升级条件" : json.error === "artwork-not-ready" ? "卡面尚未制作，暂不可升级" : "升级未完成，请刷新后重试" };
 					return { ok: true, message: card.label + " 已升级至 " + card.next.tier };
 				} catch (error) {
 					return error.name === "AbortError" ? { aborted: true } : { ok: false, message: "升级未完成，请刷新后重试" };
 				}
 			};
 			const upgrade = (card, button) => {
-				if (lock.current) return;
+				if (lock.current || card.artwork !== true || !card.next?.ready) return;
 				lock.current = true;
 				setBusy(card.key); setMessage(""); setFailed(false);
 				const controller = new AbortController(); request.current = controller;
@@ -1607,7 +1607,7 @@ window.__ModuleLoader__.load({
 				return { ...v, tier: CARD_TIERS[next] };
 			});
 			const cards = value?.cards || [];
-			const readyCount = cards.filter((card) => card.next?.ready).length;
+			const readyCount = cards.filter((card) => card.artwork === true && card.next?.ready).length;
 			const sortedCards = sortCards(cards, sortBy);
 			return element("section", { className: "ust-album", id: "ust-album", role: "tabpanel", "aria-labelledby": "ust-tab-album" },
 				element("div", { className: "ust-album-toolbar" },
@@ -1634,7 +1634,8 @@ window.__ModuleLoader__.load({
 					}, i <= tierIndex
 						? element("button", { type: "button", className: "ust-tier-link", onClick: () => openViewer(card, tier), "aria-label": "查看 " + card.label + " 的 " + tier + " 卡面" }, tier)
 						: element("span", null, tier))));
-					return element("article", { className: "ust-album-item" + (card.next?.ready ? " is-ready" : "") + (flight && !flight.replay && flight.card.key === card.key ? " is-flying" : ""), key: card.key, "aria-label": card.label + " 收藏卡" },
+					const canUpgrade = card.artwork === true && card.next?.ready;
+					return element("article", { className: "ust-album-item" + (canUpgrade ? " is-ready" : "") + (flight && !flight.replay && flight.card.key === card.key ? " is-flying" : ""), key: card.key, "aria-label": card.label + " 收藏卡" },
 						element("div", { className: "ust-card-display" },
 							element(CardVisual, { card, tier: card.tier, serial: cards.indexOf(card) + 1 })),
 						element("div", { className: "ust-card-info" },
@@ -1644,11 +1645,11 @@ window.__ModuleLoader__.load({
 								element("span", { className: "ust-card-usage", title: "累计 Token 用量" }, fmtTokens(card.total), element("small", null, " Token"))),
 							card.next ? element("div", { className: "ust-card-progress" },
 								element("div", { className: "ust-card-action-row" },
-									element("span", { className: "ust-card-readiness" }, card.next.ready ? "已达成升级条件" : "下一等级 " + card.next.tier),
-									element("button", { type: "button", className: "ust-btn" + (card.next.ready ? " ust-btn--primary" : ""),
-										disabled: !!busy || !card.next.ready || !!value.error, onClick: (e) => upgrade(card, e.currentTarget) },
-										busy === card.key ? "保存中…" : card.next.ready ? "升级至 " + card.next.tier : "尚未达标",
-										card.next.ready && busy !== card.key ? element(IconArrowUpRight) : null)),
+									element("span", { className: "ust-card-readiness" }, card.artwork !== true ? "卡面待制作" : card.next.ready ? "已达成升级条件" : "下一等级 " + card.next.tier),
+									element("button", { type: "button", className: "ust-btn" + (canUpgrade ? " ust-btn--primary" : ""),
+										disabled: !!busy || !canUpgrade || !!value.error, onClick: (e) => upgrade(card, e.currentTarget) },
+										busy === card.key ? "保存中…" : card.artwork !== true ? "暂不可升级" : card.next.ready ? "升级至 " + card.next.tier : "尚未达标",
+										canUpgrade && busy !== card.key ? element(IconArrowUpRight) : null)),
 								element("details", { className: "ust-card-growth" },
 									element("summary", null, "成长进度", element("span", null, card.activeDays + " / " + card.next.days + " 活跃日")),
 									tierTrack,
@@ -1663,15 +1664,18 @@ window.__ModuleLoader__.load({
 				element("details", { className: "ust-album-rules" }, element("summary", null, "收藏说明", element("span", null, "规则与许可")),
 					element("div", { className: "ust-rules-body" },
 						element("p", null, "个人日用量基准：" + fmtTokens(value?.base || 0) + " Token。卡册按全部历史积累，不受统计日期筛选影响。"),
-						element("p", null, "每个模型家族从 N 开始，活跃天数与等效天数同时达标后手动升一级，已获得的等级不会回退。"),
+						element("p", null, "每个模型家族从 N 开始。活跃天数与等效天数同时达标，且已有正式卡面的家族才可手动升一级；已获得的等级不会回退。"),
 						element("p", null, "基准 B 为全部有用量日子的单日总量中位数。家族某日用量达到 B 的 1% 才记一个活跃日；等效天数 = 家族累计用量 ÷ B。"),
 						element("div", { className: "ust-rule-tiers" }, [["R", "7", "5"], ["SR", "15", "15"], ["SSR", "40", "50"], ["UR", "90", "150"]].map(([tier, active, equiv]) => element("div", { key: tier },
 							element("strong", null, tier), element("span", null, active + " 活跃日"), element("span", null, equiv + " 等效日")))),
-						element("p", null, "两项同时满足，一次手动升一级。等级保存在当前 profile 的插件状态文件中；状态文件丢失会回到 N，但历史用量仍可用于逐级升级。其他模型卡面待制作，不影响积累和升级。"),
+						element("p", null, "两项条件同时满足后，每次手动升一级。未完成正式卡面的家族继续积累用量，但暂不可升级；卡面完成后可按已有历史用量逐级升级。等级保存在当前 profile 的插件状态文件中；状态文件丢失会回到 N。"),
 						element("p", null,
 							element("a", { href: "/api/usage-stats/card-assets/SOURCE.md", target: "_blank", rel: "noopener" }, "DeepSeek 素材与许可", element(IconArrowUpRight)),
 							" · ",
-							element("a", { href: "/api/usage-stats/card-assets/SOURCE.claude.md", target: "_blank", rel: "noopener" }, "Claude 素材与许可", element(IconArrowUpRight))))),
+							element("a", { href: "/api/usage-stats/card-assets/SOURCE.claude.md", target: "_blank", rel: "noopener" }, "Claude 素材与许可", element(IconArrowUpRight)),
+							" · ",
+							element("a", { href: "/api/usage-stats/card-assets/SOURCE.gpt.md", target: "_blank", rel: "noopener" }, "GPT 素材与许可", element(IconArrowUpRight))),
+						element("p", null, "GPT 角色素材目前仅供本机使用；公开分发前仍需核清逐图授权。"))),
 				viewing ? element(TierViewer, {
 					key: viewing.card.key,
 					card: viewing.card, tier: viewing.tier, serial: cards.indexOf(viewing.card) + 1, flying: !!flight,

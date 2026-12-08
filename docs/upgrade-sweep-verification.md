@@ -121,3 +121,23 @@ bash tests/acceptance.sh
 - **产物与范围**：生成客户端通过独立专项后，核对 HEAD、旧部署哈希与报告源码哈希，再按字节复制到部署入口；完整验收后再次核对，`build/client.new.js` 与 `lib/client.js` 逐字节相同，SHA-256 均为 `5a5c9340f55fec3c999792d7377fba78a96c1695bea3f2149c7f09ab397c27b5`。上文 `9aac…` 与 `2b5666…` 仅对应各自历史快照，不是本次产物。卡面 reference/runtime、素材、许可证、宿主与等级门槛未改动。
 - **证据**：`archives/2026-12-06-history-card-blank-D0ayjS/` 内的 `baseline.json`、`before/`、`before-fix/`、`before-fix-test.cjs`、`after-fix/`、各自日志/退出码、`deployment-sync.json`、`acceptance.log`、`acceptance-exit.txt`、`acceptance-frontend/`、`acceptance-sweep/` 与 `final-verification.json`。原失败记录和前两轮修复的历史收据不覆盖。
 - **验收边界**：这是生成客户端、真实 React 与隔离 Edge profile 配合合成响应的浏览器工程验证，已查看修复前后工程截图，但不等于用户对本次白板修复的实窗视觉批准。历史重播恢复来自冻结取证后的回位检查，不冒充一次独立的自然历史重播验收；也不证明所有运动帧清晰。未读取真实日志、调用真实升级、修改 `~/.dsh/**` 或重启 DSH；没有提交、合并、推送、打 tag 或发版。实际 DSH 窗口未代为刷新，刷新页面即可加载前端修复。
+
+## 后续：未制作正式卡面不得升级 · 2026-12-07
+
+用户指出 Muse 明明显示「卡面待制作」，用量达标后却仍可点「升级至 R」。原实现把 `next.ready` 的用量达标直接当成可升级，没有独立检查正式卡面；本次补上产品门槛，不改 adaptive-v1 的 B/d/e 计算。
+
+- **前端与宿主双重校验**：只有 `artwork === true` 且 `next.ready` 的家族才显示可操作的升级按钮、计入「可升级」数并启动升级。其他家族显示「卡面待制作 / 暂不可升级」，保留真实用量和成长进度。宿主 `POST /api/usage-stats/cards/upgrade` 对未制作家族返回 **409 / `artwork-not-ready`**，不写入等级或 revision；不能绕过 UI 伪造升级。
+- **数据不回退**：未完成卡面的家族继续积累历史用量；卡面完成后可按这些历史用量逐级升级。已有已保存等级不清零、不回退，也不修改门槛算法。
+- **测试分工**：宿主合成日志让 Muse 达到 R 的两个用量条件，仍要求接口拒绝；轻量假 React harness 检查待制作按钮禁用且不发请求。实际卡面成功升级、失败重试与旧 revision 汇总不回退等级由完整生成客户端 + 真实 React 测试覆盖，不让假 DOM 冒充真实卡面挂载。
+- **扫光矩阵变更**：上文 GLM 待制作卡背的升级场景仅是当时的历史验收记录，已被本次策略取代；当前专项将该格替换为 **DeepSeek / SSR → UR / 390px / DPR 1 / 深色**，其他场景和既有几何、像素、落印、自然双遍及查看器断言保留。未制作卡面的正确路径是拒绝升级，不再测试它成功播放升级动画。
+- **早期测试失败保留**：`archives/2026-12-07-artwork-upgrade-gate-v1/` 中前端浏览器测试曾因新增 Muse 选择器表达式引号错误失败；修正测试字符串后再跑，不把该测试驱动语法错误记成生产页面异常，也不覆盖原失败日志。
+
+### Claude 小破图的独立排查边界
+
+截图位置对应 `.folio-clawd` 的 **`claude-code-mascot.svg`**（36×24 的 Clawd 装饰图），不是人物立绘。真源、生成同源 URL、素材白名单和 SVG MIME 一致；SVG 不依赖外部图片、脚本或字体。本次给真实 React 卡册测试增加立绘与 Clawd 两张图的 `complete / naturalWidth` 检查。
+
+- 曾对本机端口 **127.0.0.1:2386** 发起只读资产探测；当时 Clawd SVG、Claude PNG 与 mark SVG 返回 **200**、正确 MIME 和与仓库一致的 SHA-256。但后续查进程时该端口已不再监听，**响应所属进程/profile 未确认**，不能将其当作已确认的 DSH web profile，更不能据此证明截图来源正常。
+- DSH 桌面宿主监听端口 **3444**（PID 23344，桌面 profile host）对无凭据 SVG 请求返回 **403**，随即停止探测；这是访问栅栏拒绝，不是文件不存在的证据，没有尝试绕过或放宽鉴权。
+- 旧宿主未重载确实可能缺少新增 exact route，但 Claude 立绘和 Clawd 在同一次集成中加入白名单，不能仅凭立绘可见就断言「只差重启」。实际截图文档的 origin、失败请求及 CSP 尚未取得，**未确认实际 DSH 窗口的破图根因，也未宣称已修复**。没有为了隐藏错误删图、换素材或修改卡面 reference。
+
+本轮证据目录：`archives/2026-12-07-artwork-upgrade-gate-v2-6N4kVF/`；`live-asset-probe.json` 保留本机素材响应状态与哈希。所有升级测试均使用合成 fixtures，没有操作真实收藏等级。

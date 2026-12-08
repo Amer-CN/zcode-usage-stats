@@ -1,0 +1,3 @@
+.original-scale-study:is([data-model="claude"], [data-model="gpt"]):is([data-tier="PR"], [data-tier="R"], [data-tier="SR"]) .laser-grating {
+  background-position: calc(var(--px)*-210px) calc(var(--py)*-135px), calc(var(--px)*235px) calc(var(--py)*102px);
+}

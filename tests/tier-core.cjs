@@ -23,6 +23,83 @@ const { pathToFileURL } = require('node:url');
       return { date: `2026-01-${String(i + 1).padStart(2, '0')}`, total: ds + other, byModel };
     });
 
+  check('Claude 系列别名：Opus、Sonnet、Haiku 按独立词归并', () => {
+    assert.equal(familyOf('Quick Opus 5.5 · quick2').key, 'claude');
+    assert.deepEqual([
+      'sonnet-preview-2026-01',
+      'relay/Haiku 3.5:free',
+      'anthropic.claude-opus-5-5',
+      'opus',
+      'Sonnet',
+      'HAIKU',
+    ].map((model) => familyOf(model).key), ['claude', 'claude', 'claude', 'claude', 'claude', 'claude']);
+    assert.equal(familyOf('octopus-bridge-v1').key, 'octopus');
+    assert.equal(familyOf('sonnetary-v1').key, 'sonnetary');
+  });
+
+  check('Claude 系列别名跨模型名合并用量、模型清单与活跃日', () => {
+    const metrics = familyMetrics([
+      { date: '2026-12-01', total: 100, byModel: [
+        { model: 'Quick Opus 5.5 · quick2', total: 40 },
+        { model: 'Sonnet Preview', total: 60 },
+      ] },
+      { date: '2026-12-02', total: 100, byModel: [
+        { model: 'relay/Haiku 3.5:free', total: 100 },
+      ] },
+    ]);
+    assert.deepEqual(metrics.families.map(({ key, total, activeDays, models }) => ({ key, total, activeDays, models })), [{
+      key: 'claude', total: 200, activeDays: 2,
+      models: ['Quick Opus 5.5 · quick2', 'Sonnet Preview', 'relay/Haiku 3.5:free'],
+    }]);
+  });
+
+  check('新识别的别名迁移旧家族最高卡级与历史', () => {
+    const days = [{ date: '2026-12-01', total: 200, byModel: [
+      { model: 'Quick Opus 5.5 · quick2', total: 100 },
+      { model: 'Sonnet', total: 100 },
+    ] }];
+    const saved = normalizeCardState({ families: {
+      quick: { tier: 'R', history: [{ tier: 'R', at: 1 }] },
+      sonnet: { tier: 'SR', history: [{ tier: 'R', at: 1 }, { tier: 'SR', at: 2 }] },
+    } });
+    const cards = buildCards(days, saved).cards;
+    assert.deepEqual(cards.map((card) => [card.key, card.tier]), [['claude', 'SR']]);
+    const migrated = core.preserveReclassifiedCardTiers(days, saved);
+    assert.equal(migrated.families.claude.tier, 'SR');
+    assert.deepEqual(migrated.families.claude.history, [{ tier: 'R', at: 1 }, { tier: 'SR', at: 2 }]);
+    assert.equal(migrated.families.quick.tier, 'R');
+    assert.equal(migrated.families.sonnet.tier, 'SR');
+  });
+
+  check('别名重分类同时兼容两代旧家族规则，保留最高卡级', () => {
+    const days = [{ date: '2026-12-01', total: 100, byModel: [
+      { model: 'deepseek/gemini-opus', total: 100 },
+    ] }];
+    const saved = normalizeCardState({ families: {
+      deepseek: { tier: 'R', history: [{ tier: 'R', at: 1 }] },
+      gemini: { tier: 'SSR', history: [{ tier: 'SSR', at: 3 }] },
+    } });
+    const migrated = core.preserveReclassifiedCardTiers(days, saved);
+    assert.equal(migrated.families.claude.tier, 'SSR');
+    assert.deepEqual(migrated.families.claude.history, [{ tier: 'R', at: 1 }, { tier: 'SSR', at: 3 }]);
+    assert.equal(saved.families.claude, undefined, '不改变调用者的原状态');
+    assert.equal(migrated.families.gemini.tier, 'SSR');
+  });
+
+  check('Claude 已有更高卡级仍合并旧别名升级历史', () => {
+    const days = [{ date: '2026-12-01', total: 100, byModel: [
+      { model: 'Quick Opus 5.5 · quick2', total: 100 },
+    ] }];
+    const saved = normalizeCardState({ families: {
+      quick: { tier: 'R', history: [{ tier: 'R', at: 1 }] },
+      claude: { tier: 'SR', history: [{ tier: 'SR', at: 2 }] },
+    } });
+    const migrated = core.preserveReclassifiedCardTiers(days, saved);
+    assert.equal(migrated.families.claude.tier, 'SR');
+    assert.deepEqual(migrated.families.claude.history, [{ tier: 'R', at: 1 }, { tier: 'SR', at: 2 }]);
+    assert.deepEqual(core.preserveReclassifiedCardTiers(days, migrated), migrated, '重复读取迁移结果保持幂等');
+  });
+
   check('家族归并：前缀 / 供应商 / 后缀 / 未知家族', () => {
     assert.equal(familyOf('deepseek-v4-pro').key, 'deepseek');
     assert.equal(familyOf('[特价]DeepSeek-V3.2').key, 'deepseek');
@@ -43,9 +120,9 @@ const { pathToFileURL } = require('node:url');
       'provider/claude-haiku-4-5',
     ].map((model) => familyOf(model).key), ['claude', 'claude', 'claude']);
     assert.equal(familyOf('provider/custom-model-v1').key, 'custom');
-    assert.equal(familyOf('opus').key, 'opus');
-    assert.equal(familyOf('sonnet').key, 'sonnet');
-    assert.equal(familyOf('haiku').key, 'haiku');
+    assert.equal(familyOf('opus').key, 'claude');
+    assert.equal(familyOf('sonnet').key, 'claude');
+    assert.equal(familyOf('haiku').key, 'claude');
   });
 
   check('B 取有用量日子的中位数；d 过滤 1% B 以下的日子', () => {

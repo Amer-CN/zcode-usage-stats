@@ -10,13 +10,20 @@ const assets = {
   'claude-code-mascot.svg': 'image/svg+xml',
   'claude-mark.svg': 'image/svg+xml',
   'claude-mark-pattern.svg': 'image/svg+xml',
+  'claude-reading-room-mask.svg': 'image/svg+xml',
+  'gpt-dragon-cutout.png': 'image/png',
+  'gpt-openai-mark.svg': 'image/svg+xml',
+  'gpt-openai-mark-pattern.svg': 'image/svg+xml',
+  'gpt-openai-mark-foil.svg': 'image/svg+xml',
+  'gpt-scale-engraving.svg': 'image/svg+xml',
   'Cinzel.ttf': 'font/ttf',
   'Rajdhani-Bold.ttf': 'font/ttf',
   'noto-serif-sc-600.ttf': 'font/ttf',
   'noto-serif-sc-daxiaojie-600.ttf': 'font/ttf',
+  'noto-serif-sc-longniang-600.ttf': 'font/ttf',
 };
-const cssFiles = ['holo-card', 'model-card-depth', 'model-card-materials', 'archive-spine-v2', 'archive-spine-v3', 'archive-spine-v4', 'archive-spine-v5', 'card-tiers'];
-const jsFiles = ['vanilla-tilt.min', 'model-card-core', 'archive-spine-v2', 'archive-spine-v3', 'archive-spine-v4', 'card-viewport', 'card-raster', 'archive-spine-v5', 'card-comparison'];
+const cssFiles = ['holo-card', 'model-card-depth', 'model-card-materials', 'archive-spine-v2', 'archive-spine-v3', 'archive-spine-v4', 'archive-spine-v5', 'card-tiers', 'claude-tier-parity', 'gpt-ur', 'gpt-ur-aligned', 'gpt-tiers', 'card-model-integration'];
+const jsFiles = ['vanilla-tilt.min', 'model-card-core', 'archive-spine-v2', 'archive-spine-v3', 'archive-spine-v4', 'card-viewport', 'card-raster', 'archive-spine-v5', 'claude-tier-parity', 'gpt-ur-aligned', 'card-comparison'];
 function buildCards() {
   const output = path.join(__dirname, '../../assets/cards');
   fs.mkdirSync(output, { recursive: true });

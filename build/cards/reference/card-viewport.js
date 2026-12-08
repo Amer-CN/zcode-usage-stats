@@ -28,6 +28,7 @@
   // All cards read before any card writes, including during the return transition.
   const pending=new Set();let frame=null;
   function flush() {
+    if(frame!==null)cancelAnimationFrame(frame);
     frame=null;
     const batch=[...pending];pending.clear();
     const updates=batch.map(read=>read());
@@ -36,6 +37,10 @@
   function enqueue(read) {
     pending.add(read);
     if(frame===null)frame=requestAnimationFrame(flush);
+  }
+  function computedMatrix(element) {
+    const transform=element.computedStyleMap?.().get('transform');
+    return transform?.toMatrix?transform.toMatrix():new DOMMatrix(getComputedStyle(element).transform);
   }
   function attach(root,boundary=OPEN_TOP) {
     const card=root.querySelector('.card-controller');
@@ -50,21 +55,21 @@
       if(!geometry){
         const style=getComputedStyle(root);
         const planeStyle=getComputedStyle(character),planeTransform=new DOMMatrix(planeStyle.transform);
+        const resting=root.classList.contains('is-resting-projection');
         const planeZoom=parseFloat(planeStyle.zoom)||1;
         geometry={left:parseFloat(style.getPropertyValue('--art-left')),top:parseFloat(style.getPropertyValue('--art-top')),
           width:parseFloat(style.getPropertyValue('--art-width')),height:parseFloat(style.getPropertyValue('--art-height')),
-          // Depth metadata remains authoritative while the card keeps one 3D
-          // projection at rest and during motion. Account for any local plane scale
-          // when mapping the frame aperture back onto the portrait.
-          z:parseFloat(character.style.getPropertyValue('--z'))||0,rimZ:parseFloat(rim.style.getPropertyValue('--z'))||0,
+          resting,z:resting?0:parseFloat(character.style.getPropertyValue('--z'))||0,
+          rimZ:resting?0:parseFloat(rim.style.getPropertyValue('--z'))||0,
+          rimScale:resting?Number(rim.style.getPropertyValue('--rest-scale')):1,
           scaleX:(planeTransform.m11||1)*planeZoom,scaleY:(planeTransform.m22||1)*planeZoom,
           turn:rotation?.getAnimations().find(animation=>animation.playState==='running')};
         leaves=[...root.querySelectorAll('.character,.character-finish,.character-pearl,.character-gloss')];
       }
-      const {left,top,width,height,z,rimZ}=geometry;
-      // VanillaTilt writes the final matrix inline. Only an active CSS transition
-      // needs the interpolated computed matrix (and a style flush).
-      const local=new DOMMatrix(transitions.has(card)?getComputedStyle(card).transform:card.style.transform||undefined);
+      const {left,top,width,height,z,rimZ,rimScale,resting}=geometry;
+      // The 2D layout zooms already contain the face-on perspective. In motion,
+      // use the actual tilt matrix (only CSS transitions need a style flush).
+      const local=resting?new DOMMatrix():transitions.has(card)?computedMatrix(card):new DOMMatrix(card.style.transform||undefined);
       // The popover rotates after the card's local perspective and responsive XY
       // scale. Translate/scale in the presenter is a common screen-space mapping;
       // the outer Y turn is not, so include it in both boundary and leaf rays.
@@ -74,11 +79,11 @@
       let matrix=local;
       if(turning){
         const zoom=Number(root.dataset.baseScale||1)*Number(root.dataset.presentScale||1);
-        matrix=new DOMMatrix(getComputedStyle(rotation).transform).scale(zoom,zoom,zoom).multiply(local);
+        matrix=computedMatrix(rotation).scale(zoom,zoom,zoom).multiply(local);
       }
       let edgeOn=false;
       const points=boundary.map(({x,y})=>{
-        const screen=matrix.transformPoint(new DOMPoint(x-170,y-238,rimZ));
+        const screen=matrix.transformPoint(new DOMPoint((x-170)*rimScale,(y-238)*rimScale,rimZ));
         const sx=screen.x/screen.w,sy=screen.y/screen.w;
         const a=matrix.m11-sx*matrix.m14,b=matrix.m21-sx*matrix.m24;
         const c=sx*(matrix.m34*z+matrix.m44)-(matrix.m31*z+matrix.m41);
@@ -112,5 +117,5 @@
     document.addEventListener('visibilitychange',()=>{if(document.hidden){transitions.clear();pending.delete(read);}else invalidate();});
     schedule();
   }
-  window.CardViewport=Object.freeze({attach,roundedBox,OPEN_TOP,CLAUDE_UR_HEM});
+  window.CardViewport=Object.freeze({attach,flush,roundedBox,OPEN_TOP,CLAUDE_UR_HEM});
 })();

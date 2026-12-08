@@ -111,6 +111,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       };
     ` });
     const start = async ({ family, from, to, width, dpr, theme, freeze = true, fail = false, replay = false, historyOnly = false }) => {
+      assert.ok(family === 'deepseek' || family === 'claude', 'upgrade flow requires a completed card family');
       assert.deepEqual(await ev('window.upgradeUnhandled || []'), [], 'previous page has no unhandled flight rejections');
       await send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: dpr, mobile: width < 560 });
       await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
@@ -119,11 +120,11 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       await until('Boolean(document.querySelector(".ust-summary"))', 'synthetic summary mounted');
       await send('Page.bringToFront');
       await until('document.visibilityState === "visible"', 'active isolated sweep page');
-      await ev(`freezeUpgrade=${freeze};fixture.cards.cards=[{...fixture.cards.cards[0],key:${JSON.stringify(family)},label:${JSON.stringify(family)},artwork:${family !== 'glm'},tier:${JSON.stringify(replay || historyOnly ? to : from)},next:${replay || historyOnly ? 'null' : `{tier:${JSON.stringify(to)},days:7,equiv:5,ready:true}`}}];document.querySelector('.ust-footer button').click()`);
+      await ev(`freezeUpgrade=${freeze};fixture.cards.cards=[{...fixture.cards.cards[0],key:${JSON.stringify(family)},label:${JSON.stringify(family)},artwork:true,tier:${JSON.stringify(replay || historyOnly ? to : from)},next:${replay || historyOnly ? 'null' : `{tier:${JSON.stringify(to)},days:7,equiv:5,ready:true}`}}];document.querySelector('.ust-footer button').click()`);
       await ev('document.querySelector("#ust-tab-album").click()');
       await until(`document.querySelector('.ust-card-tier')?.textContent===${JSON.stringify(replay || historyOnly ? to : from)}`, 'fixture card tier');
       await ev('document.fonts.ready');
-      if (family !== 'glm') await until('[...document.querySelectorAll(".ust-card-runtime")].every(root=>root.dataset.reflect==="ready")', 'card materials ready');
+      await until('[...document.querySelectorAll(".ust-card-runtime")].every(root=>root.dataset.reflect==="ready")', 'card materials ready');
       if (replay || historyOnly) {
         await ev('document.querySelector(".ust-card-tier").click()');
         await until('Boolean(document.querySelector(".ust-tierview-replay"))', 'history viewer');
@@ -189,7 +190,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       { family: 'deepseek', from: 'N', to: 'R', width: 320, dpr: 1, theme: 'light' },
       { family: 'claude', from: 'R', to: 'SR', width: 768, dpr: 1, theme: 'dark' },
       { family: 'claude', from: 'SSR', to: 'UR', width: 1280, dpr: 2, theme: 'light', replay: true },
-      { family: 'glm', from: 'SSR', to: 'UR', width: 390, dpr: 1, theme: 'dark' },
+      { family: 'deepseek', from: 'SSR', to: 'UR', width: 390, dpr: 1, theme: 'dark' },
     ];
     for (const config of cases) {
       const label = `${config.family}-${config.to}-${config.width}-dpr${config.dpr}${config.replay ? '-replay' : ''}`;
@@ -197,8 +198,22 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       await until('Boolean(window.sweep&&window.stamp&&document.querySelector(".ust-flight.is-reveal"))', label + ' sweep created');
       // Let the flip and its phase render settle before freezing only the captured sweep/stamp.
       await ev('(async()=>{await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));document.getAnimations().forEach(animation=>{if(animation!==sweep && animation!==stamp && animation.playState!=="finished")animation.pause()});sweep.pause();stamp.pause()})()');
-      const record = { ...config, beforeSweepOpacity: await ev('beforeSweepOpacity'), samples: [] };
+      // 揭晓时即使卡身已转正，飞行副本也不能切到卡册的静止投影。
+      const record = {
+        ...config, beforeSweepOpacity: await ev('beforeSweepOpacity'), samples: [],
+        flightProjection: await ev(`Array.from(document.querySelectorAll('.ust-flight [data-card-unit]'), root => ({
+          tier: root.dataset.displayTier,
+          resting: root.classList.contains('is-resting-projection'),
+          perspective: new DOMMatrix(getComputedStyle(root.querySelector('.card-controller')).transform).m34,
+          characterZ: new DOMMatrix(getComputedStyle(root.querySelector('.character-plane')).transform).m43,
+        }))`),
+      };
       report.cases.push(record);
+      const flightTiers = [config.from, config.to];
+      check(record.flightProjection.length === flightTiers.length && record.flightProjection.every((face, index) =>
+        face.tier === flightTiers[index] && !face.resting && face.perspective < 0
+        && (face.tier === 'N' ? face.characterZ === 0 : face.characterZ > 0)
+      ), label + ' both flight faces retain their 3D projection', record.flightProjection);
       if (config.width >= 768) {
         const before = await sample(0);
         await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: before.card.left + before.card.width * .8, y: before.card.top + before.card.height * .2, pointerType: 'mouse' });
@@ -313,7 +328,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     assert.deepEqual(await ev('upgradeUnhandled'), [], 'no unhandled flight promise rejections');
     report.status = report.issues.length ? 'FAIL' : 'PASS';
     assert.deepEqual(report.issues, [], 'upgrade sweep regression');
-    console.log('upgrade-sweep-browser: PASS (all four targets / DeepSeek+Claude / placeholder / DPR1+2 / bounded sweep pixels / UR double pass / completion / failure / replay / cleanup)');
+    console.log('upgrade-sweep-browser: PASS (DeepSeek+Claude card art / DPR1+2 / bounded sweep pixels / UR double pass / completion / failure / replay / cleanup)');
   } finally {
     fs.writeFileSync(path.join(output, 'upgrade-sweep-report.json'), JSON.stringify(report, null, 2) + '\n');
     socket?.close(); browser.kill(); server.close();

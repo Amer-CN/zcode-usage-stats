@@ -1,4 +1,4 @@
-/* One persistent 3D surface per card and an independent popover transform.
+/* One artwork surface per card, with an independent popover transform.
  * VanillaTilt owns local tilt; no artwork is redrawn by pointer or scroll events.
  * Motion follows pokemon-cards-css (Svelte springs): tilt and light run a per-frame
  * spring; the popover uses the same spring curves as CSS linear() easings, so
@@ -36,7 +36,8 @@
       rotation:q('.card-popover-rotation'),scale:q('.card-scale'),surface:root.parentElement,
       figure:root.closest('.surface-study')||root.parentElement,pose:{x:.5,y:.5},inView:true,
       spring:{x:.5,y:.5,tx:.5,ty:.5,vx:0,vy:0,bearing:.5,targetBearing:.5,vb:0,opts:INTERACT,mass:1,recovery:0},
-      live:true,firstPopover:true,closing:false,opened:false,turning:false,suppressUntil:0,present:null,move:null,turn:null,returnGeneration:0};
+      live:true,flight:Boolean(root.closest('.ust-flight')),firstPopover:true,closing:false,opened:false,turning:false,
+      suppressUntil:0,present:null,move:null,turn:null,returnGeneration:0};
     const flat=root.dataset.flat==='true',strength=flat?0:1.2;
     unit.scene.classList.toggle('is-flat',flat);
     unit.scene.style.setProperty('--depth-scale',String(strength));
@@ -51,6 +52,7 @@
     root.dataset.live='true';
     unit.card.style.transform=REST;
     syncRaster(unit);
+    syncRestProjection(unit,true);
     return unit;
   });
   let active=null,hovered=null,drag=null,springFrame=null,lastTick=0,scrollFrame=null,centerTimer=null;
@@ -67,13 +69,16 @@
   const motion=()=>!reduced.matches&&!document.hidden;
   const allowed=unit=>motion()&&unit.live&&(unit.inView||active===unit)&&(!active||active===unit);
   function status(){document.body.dataset.vendoredReady=String(units.some(unit=>Boolean(unit.card.vanillaTilt)));}
-  // The card never leaves its 3D chain and the portrait never swaps elements, so
-  // rest, hover and tilt all show one promoted layer carrying one bitmap. A flat
-  // 2D resting projection read sharper on its own, but the demote/re-promote at
-  // hover swapped a full-resolution print for the motion canvas, which read as a
-  // different card appearing under the pointer.
+  // Keep the same canvas in both projection modes. At rest each Z layer is
+  // equivalent 2D zoom around the card center; pointer motion restores 3D.
+  function syncRestProjection(unit,faceOn){
+    const resting=unit.root.dataset.model!=='gpt'&&faceOn&&!unit.turning&&!unit.opened&&!unit.flight;
+    if(unit.root.classList.contains('is-resting-projection')===resting)return;
+    unit.root.classList.toggle('is-resting-projection',resting);
+    unit.card.dispatchEvent(new Event('cardGeometryChange'));
+  }
   function syncRaster(unit){
-    const active=Boolean(unit.root.closest('.ust-flight'))||!unit.scene.classList.contains('is-flat');
+    const active=unit.flight||!unit.scene.classList.contains('is-flat');
     const changed=unit.scene.classList.contains('is-raster-active')!==active;
     unit.scene.classList.toggle('is-raster-active',active);
     if(changed)unit.card.dispatchEvent(new Event('cardGeometryChange'));
@@ -86,6 +91,7 @@
     tilt.updateCall=null;
     tilt.event={clientX:tilt.left+tilt.width*x,clientY:tilt.top+tilt.height*y};
     tilt.update();
+    syncRestProjection(unit,x===.5&&y===.5);
     if(unit.root.dataset.flat!=='true'){
       writeLight(unit.root,clamp(x),clamp(y));
       // atan2 of the last few subpixel pose samples can flip by half a turn.
@@ -125,6 +131,7 @@
       applyPose(unit,s.x,s.y);
       if(settled&&s.tx===.5&&s.ty===.5)suspend(unit);
     });
+    window.CardViewport.flush();
     if(springing.size)springFrame=requestAnimationFrame(stepSprings);
   }
   function setPose(unit,x,y){if(allowed(unit))aim(unit,x,y);}
@@ -136,12 +143,13 @@
     centerSpring(unit);
     if(unit.card.vanillaTilt)unit.card.vanillaTilt.destroy();
     unit.card.style.transform=REST;
+    syncRestProjection(unit,true);
     syncRaster(unit);
-    unit.card.dispatchEvent(new Event('cardGeometryChange'));
     status();
   }
   function initialize(unit){
     if(!allowed(unit)||unit.card.vanillaTilt)return;
+    syncRestProjection(unit,false);
     VanillaTilt.init(unit.card,{max:16,perspective:850,scale:1,speed:220,easing:'cubic-bezier(.23,1,.32,1)',glare:false,gyroscope:false,reset:true});
     unit.card.vanillaTilt.removeEventListeners();unit.card.vanillaTilt.updateElementPosition();
     clearTimeout(unit.card.vanillaTilt.transitionTimeout);unit.card.style.transition='';
@@ -161,7 +169,11 @@
     if(animate&&allowed(unit)&&unit.card.vanillaTilt){unit.restTimer=setTimeout(()=>aim(unit,.5,.5,SNAP,.5),delay);return;}
     centerSpring(unit);
     if(unit.card.vanillaTilt&&allowed(unit))applyPose(unit,.5,.5);
-    else{unit.card.style.transform=REST;writeLight(unit.root,.5,.5);unit.card.dispatchEvent(new Event('cardGeometryChange'));}
+    else{
+      unit.card.style.transform=REST;writeLight(unit.root,.5,.5);
+      syncRestProjection(unit,true);
+      unit.card.dispatchEvent(new Event('cardGeometryChange'));
+    }
     suspend(unit);
   }
   function chooseHover(unit){
@@ -269,40 +281,59 @@
     releaseDrag();
     if(hovered&&hovered!==unit)rest(hovered,false);
     active=unit;hovered=unit;unit.opened=true;unit.closing=false;
+    // Leaving face-on rest rebuilds the 3D layer tree and re-rasters the motion
+    // canvas; let that land before the turn's first frame instead of inside it.
+    const wasResting=unit.root.classList.contains('is-resting-projection');
+    syncRestProjection(unit,false);
     initialize(unit);
     unit.root.classList.add('is-popover');activeState();
-    // The same 3D card stays mounted before, during and after presentation.
     unit.presenter.getBoundingClientRect();
     const first=unit.firstPopover&&!reduced.matches;
     if(first){
       unit.root.dataset.flipCount=String(Number(unit.root.dataset.flipCount||0)+1);
       unit.rotation.style.transition='none';unit.rotation.style.transform='';
-      unit.turning=true;syncRaster(unit);
-      unit.turn=unit.rotation.animate(flipFrames,{duration:presentMotion.duration,easing:presentMotion.easing});
-      unit.turn.finished.then(()=>{
-        unit.turning=false;syncRaster(unit);
-        if(unit.root.isConnected)unit.card.dispatchEvent(new Event('cardGeometryChange'));
-      },()=>{});
+      // turning=true now so applyPose cannot re-enter rest while the turn is deferred.
+      unit.turning=true;syncRestProjection(unit,false);
+      const token={};unit.pendingTurn=token;
+      const startTurn=()=>{
+        if(unit.pendingTurn!==token)return;
+        unit.pendingTurn=null;
+        // Closed (or detached) during the deferral: settleClose already reset state.
+        if(!unit.opened||unit.closing||!unit.root.isConnected)return;
+        unit.turn=unit.rotation.animate(flipFrames,{duration:presentMotion.duration,easing:presentMotion.easing});
+        unit.turn.finished.then(()=>{
+          unit.turning=false;
+          if(!unit.root.isConnected)return;
+          syncRestProjection(unit,unit.spring.x===.5&&unit.spring.y===.5);
+          unit.card.dispatchEvent(new Event('cardGeometryChange'));
+          // Drift back only after the turn lands; a fixed delay can overlap the
+          // turn's tail on slow frames and the card lands still moving.
+          if(active===unit&&!unit.closing)rest(unit,true,100);
+        },()=>{});
+      };
+      if(wasResting)requestAnimationFrame(()=>requestAnimationFrame(startTurn));
+      else startTurn();
     }
     center(unit,true);
     // As in pokemon-cards-css: keep the current tilt through the first turn, then drift back.
-    rest(unit,true,first?1000:100);
+    if(!first)rest(unit,true,100);
     unit.firstPopover=false;
     unit.card.focus({preventScroll:true});unit.card.dispatchEvent(new Event('cardGeometryChange'));
   }
   function toggle(unit){if(active===unit){if(!unit.closing)close(unit);}else if(!active)open(unit);}
   function resizeUnit(unit){
-    const ratio=unit.root.getBoundingClientRect().width/340;
+    // Layout width ignores hover/tilt transforms, so every scale shares one basis.
+    const layoutWidth=unit.root.offsetWidth||340;
+    const ratio=layoutWidth/340;
     const changed=Math.abs(Number(unit.root.dataset.baseScale||1)-ratio)>.001;
     unit.scale.style.setProperty('--card-scale',String(ratio));
     unit.root.dataset.baseScale=String(ratio);
     unit.card.vanillaTilt?.updateElementPosition();
     if(unit.present&&(unit.opened||unit.closing)){
-      const rootRect=unit.root.getBoundingClientRect();
-      unit.root.dataset.presentScale=String(unit.present.width/rootRect.width);
+      unit.root.dataset.presentScale=String(unit.present.width/layoutWidth);
       unit.scale.style.setProperty('--card-zoom',String(unit.present.width/340));
       unit.present.zoom=unit.present.width/340;
-      const home=`translate3d(0px,0px,0) scale(${rootRect.width/unit.present.width})`;
+      const home=`translate3d(0px,0px,0) scale(${layoutWidth/unit.present.width})`;
       if(home!==unit.present.home){
         unit.present.home=home;
         if(unit.closing){

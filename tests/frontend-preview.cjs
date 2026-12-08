@@ -31,7 +31,7 @@ function buildPreviewFixture() {
     cards: { revision: 0, base: 276000000, cards: [
       { key: 'deepseek', label: 'DeepSeek', artwork: true, tier: 'SR', total: totals[0].total, activeDays: 62, equivDays: 51.8, next: { tier: 'SSR', days: 40, equiv: 50, ready: true } },
       { key: 'glm', label: 'GLM', artwork: false, tier: 'R', total: totals[1].total, activeDays: 23, equivDays: 13.6, next: { tier: 'SR', days: 15, equiv: 15, ready: false } },
-      { key: 'qwen', label: 'Qwen', artwork: false, tier: 'N', total: totals[2].total, activeDays: 5, equivDays: 8.4, next: { tier: 'R', days: 7, equiv: 5, ready: false } },
+      { key: 'muse', label: 'muse', artwork: false, tier: 'N', total: totals[2].total, activeDays: 23, equivDays: 11.1, next: { tier: 'R', days: 7, equiv: 5, ready: true } },
     ] } };
 }
 
@@ -93,7 +93,7 @@ function createPreviewServer(reactDir) {
       window.errors=[];window.addEventListener('error',event=>errors.push(event.message));
       document.body.toggleAttribute('data-ds-dark-theme',new URLSearchParams(location.search).get('theme')==='dark');
       localStorage.setItem('zcode-usage-stats:range:v1',JSON.stringify({id:'last30'}));
-      window.upgradeFails=false;window.summaryEmpty=false;const localFetch=window.fetch.bind(window);
+      window.upgradeFails=false;window.summaryEmpty=false;window.summaryCards=null;window.summaryReads=0;const localFetch=window.fetch.bind(window);
       window.fetch=async(url,options={})=>{
         let body,status=200;
         if(url.startsWith('/api/usage-stats/insights')||url.startsWith('/api/usage-stats/detail'))return localFetch(url,options);
@@ -102,12 +102,19 @@ function createPreviewServer(reactDir) {
           if(upgradeFails){status=500;body={ok:false,error:'write-failed'};}
           else{
             const request=JSON.parse(options.body),card=fixture.cards.cards.find(card=>card.key===request.family);
-            if(!card.next||request.tier!==card.next.tier)throw Error('Invalid manual upgrade');
-            card.tier=card.next.tier;const tierIndex=['N','R','SR','SSR','UR'].indexOf(card.tier);
-            card.next=tierIndex===4?null:{tier:['N','R','SR','SSR','UR'][tierIndex+1],days:90,equiv:150,ready:true};
-            fixture.cards.revision++;body={ok:true,cards:fixture.cards};
+            if(!card)throw Error('Unknown manual upgrade');
+            if(!card.artwork){status=409;body={ok:false,error:'artwork-not-ready',cards:fixture.cards};}
+            else{
+              if(!card.next||request.tier!==card.next.tier)throw Error('Invalid manual upgrade');
+              card.tier=card.next.tier;const tierIndex=['N','R','SR','SSR','UR'].indexOf(card.tier);
+              card.next=tierIndex===4?null:{tier:['N','R','SR','SSR','UR'][tierIndex+1],days:90,equiv:150,ready:true};
+              fixture.cards.revision++;body={ok:true,cards:fixture.cards};
+            }
           }
-        }else body=summaryEmpty?{...fixture,days:[],totals:[],summary:{},cards:{...fixture.cards,cards:[]}}:fixture;
+        }else{
+          summaryReads++;
+          body=summaryEmpty?{...fixture,days:[],totals:[],summary:{},cards:{...fixture.cards,cards:[]}}:summaryCards?{...fixture,cards:summaryCards}:fixture;
+        }
         return {ok:status===200,status,json:async()=>structuredClone(body)};
       };
       window.reactRoot=ReactDOM.createRoot(document.querySelector('#app'));

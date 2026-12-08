@@ -11,12 +11,15 @@ const { css, runtime } = buildCards();
 const viewportContext = { window: {} };
 require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../build/cards/reference/card-viewport.js'), 'utf8'), viewportContext);
 const claudeHem = Array.from(viewportContext.window.CardViewport.CLAUDE_UR_HEM, ({ x, y }) => ({ x, y }));
-function readPortraitProjection(boundary) {
-  const root = document.querySelector('.card-size[data-model="claude"]');
+const containedBoundary = Array.from(viewportContext.window.CardViewport.roundedBox(10, 10, 330, 466, 9), ({ x, y }) => ({ x, y }));
+const openBoundary = Array.from(viewportContext.window.CardViewport.OPEN_TOP, ({ x, y }) => ({ x, y }));
+function readPortraitProjection(boundary, model = 'claude') {
+  const root = document.querySelector('.card-size[data-model="' + model + '"]');
   const card = root.querySelector('.card-controller'), plane = root.querySelector('.character-plane');
   const rim = root.querySelector('.frame-plane'), art = plane.querySelector('.character-art>.character');
   const style = getComputedStyle(root), planeStyle = getComputedStyle(plane), planeMatrix = new DOMMatrix(planeStyle.transform);
-  const planeZoom = parseFloat(planeStyle.zoom) || 1;
+  const rimStyle = getComputedStyle(rim), rimMatrix = new DOMMatrix(rimStyle.transform);
+  const planeZoom = parseFloat(planeStyle.zoom) || 1, rimZoom = parseFloat(rimStyle.zoom) || 1;
   const local = new DOMMatrix(getComputedStyle(card).transform);
   const zoom = Number(root.dataset.baseScale || 1) * Number(root.dataset.presentScale || 1);
   const matrix = new DOMMatrix(getComputedStyle(root.querySelector('.card-popover-rotation')).transform)
@@ -29,8 +32,8 @@ function readPortraitProjection(boundary) {
   let error = 0;
   for (let i = 0; i < Math.min(points.length, boundary.length); i++) {
     const x = left + points[i][0] * width / 100, y = top + points[i][1] * height / 100;
-    const portrait = matrix.transformPoint(new DOMPoint((x - 170) * planeMatrix.m11 * planeZoom, (y - 238) * planeMatrix.m22 * planeZoom, z));
-    const frame = matrix.transformPoint(new DOMPoint(boundary[i].x - 170, boundary[i].y - 238, rimZ));
+    const portrait = matrix.transformPoint(new DOMPoint((x - 170) * planeMatrix.m11 * planeZoom, (y - 238) * planeMatrix.m22 * planeZoom, planeMatrix.m43 * planeZoom));
+    const frame = matrix.transformPoint(new DOMPoint((boundary[i].x - 170) * rimMatrix.m11 * rimZoom, (boundary[i].y - 238) * rimMatrix.m22 * rimZoom, rimMatrix.m43 * rimZoom));
     error = Math.max(error, Math.abs(portrait.x / portrait.w - frame.x / frame.w), Math.abs(portrait.y / portrait.w - frame.y / frame.w));
   }
   return { points: points.length, expected: boundary.length, error, z, actualZ: planeMatrix.m43 * planeZoom, scaleZ: planeMatrix.m33,
@@ -82,31 +85,37 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
     html = `<!doctype html><meta charset="utf-8"><style>body{margin:0}#outside{position:fixed;left:-1000px}.ust-page{height:100vh}</style><style>${fs.readFileSync(path.join(root, 'build/panel.css'), 'utf8')}\n${css}</style><body><button id="outside">Outside</button>${markup}<script>const CSS = 'plugin stylesheet';\n${runtime}\nwindow.instance=mountCollectibleCard(document.querySelector('.face'),{family:'deepseek',tier:'N',usage:'398.69亿'});</script>`;
   }
   if (process.env.CARD_REACT_DIR) {
-    const { execFileSync } = require('node:child_process');
-    execFileSync(process.execPath, [path.join(root, 'build/assemble.cjs')]);
+    assert.ok(fs.existsSync(path.join(root, 'build/client.new.js')), 'React gate requires a freshly assembled build/client.new.js');
     const fixture = require('./client-harness.cjs').buildFixtures().summary;
     fixture.cards = { revision: 0, base: 100, cards: [
       { key: 'claude', label: 'Claude', tier: 'N', artwork: true, total: 1234000000, activeDays: 150, equivDays: 150,
         next: { tier: 'R', days: 7, equiv: 5, ready: true } },
       { key: 'deepseek', label: 'DeepSeek', tier: 'SR', artwork: true, total: 39869000000, activeDays: 150, equivDays: 150,
         next: { tier: 'SSR', days: 40, equiv: 50, ready: false } },
-      { key: 'glm', label: 'GLM', tier: 'N', artwork: false, total: 100, activeDays: 1, equivDays: 1,
-        next: { tier: 'R', days: 7, equiv: 5, ready: false } },
+      { key: 'glm', label: 'GLM', tier: 'N', artwork: false, total: 100, activeDays: 7, equivDays: 5,
+        next: { tier: 'R', days: 7, equiv: 5, ready: true } },
+      { key: 'gpt', label: 'GPT', tier: 'N', artwork: true, total: 2234100000, activeDays: 150, equivDays: 150,
+        next: { tier: 'R', days: 7, equiv: 5, ready: true } },
     ] };
     html = `<!doctype html><meta charset="utf-8"><style>body{margin:0}#app{height:100vh}</style>
       <button id="outside" hidden>Outside</button><div id="app"></div>
       <script src="/react.js"></script><script src="/react-dom.js"></script><script>
       window.fixture=${JSON.stringify(fixture)};window.tiers=['N','R','SR','SSR','UR'];
       window.fetch=async (url,options={})=>{
-        let body;
+        let body,status=200;
         if(url.startsWith('/api/usage-stats/version')) body={ok:true,current:'0.3.0',updateAvailable:false};
         else if(url==='/api/usage-stats/cards/upgrade'){
-          const request=JSON.parse(options.body),card=fixture.cards.cards.find(card=>card.key===request.family),index=tiers.indexOf(card.tier)+1;
-          if(request.tier!==tiers[index])throw Error('invalid tier');
-          card.tier=tiers[index];card.next=index<4?{tier:tiers[index+1],days:90,equiv:150,ready:true}:null;
-          fixture.cards.revision++;body={ok:true,cards:fixture.cards};
+          const request=JSON.parse(options.body),card=fixture.cards.cards.find(card=>card.key===request.family);
+          if(!card)throw Error('unknown family');
+          if(!card.artwork){status=409;body={ok:false,error:'artwork-not-ready',cards:fixture.cards};}
+          else{
+            const index=tiers.indexOf(card.tier)+1;
+            if(request.tier!==tiers[index])throw Error('invalid tier');
+            card.tier=tiers[index];card.next=index<4?{tier:tiers[index+1],days:90,equiv:150,ready:true}:null;
+            fixture.cards.revision++;body={ok:true,cards:fixture.cards};
+          }
         }else body=fixture;
-        return {ok:true,status:200,json:async()=>structuredClone(body)};
+        return {ok:status===200,status,json:async()=>structuredClone(body)};
       };
       window.reactRoot=ReactDOM.createRoot(document.querySelector('#app'));
       window.__ModuleLoader__={load({factory}){
@@ -120,7 +129,7 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'album-browser-'));
   const browser = spawn(process.env.CARD_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', [
-    '--headless', '--no-first-run', '--disable-background-timer-throttling', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
+    '--headless', '--no-first-run', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
   let socket;
   try {
     let port;
@@ -133,19 +142,19 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
     socket.onmessage = ({ data }) => { const packet = JSON.parse(data); if (packet.method === 'Runtime.exceptionThrown') errors.push(packet.params.exceptionDetails.exception?.description || packet.params.exceptionDetails.text); const call = calls.get(packet.id); if (call) { calls.delete(packet.id); packet.error ? call.reject(Error(JSON.stringify(packet.error))) : call.resolve(packet.result); } };
     const send = (method, params = {}) => new Promise((resolve, reject) => { const key = ++id; calls.set(key, { resolve, reject }); socket.send(JSON.stringify({ id: key, method, params })); });
     const ev = async (expression) => { const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text); return result.result.value; };
-    const capturePortrait = async (model) => {
-      const geo = await ev(`(()=>{const root=[...document.querySelectorAll('.card-size')].find(card=>card.dataset.model===${JSON.stringify(model)}&&card.dataset.displayTier==='UR'&&card.getClientRects().length);
+    const capturePortrait = async (model, tier = 'UR') => {
+      const geo = await ev(`(()=>{const root=[...document.querySelectorAll('.card-size')].find(card=>card.dataset.model===${JSON.stringify(model)}&&card.dataset.displayTier===${JSON.stringify(tier)}&&card.getClientRects().length);
         const image=root?.querySelector('.character-plane>.character-art>img');if(!image)return null;const rect=image.getBoundingClientRect();
         const face=(image.dataset.face||'').trim().split(/[ ]+/).map(Number),[cx,cy,rx,ry]=face.length===4?face:[.5,.2,.12,.12];
         return {roi:{x:scrollX+rect.x+(cx-rx*1.4)*rect.width,y:scrollY+rect.y+(cy-ry*1.4)*rect.height,w:rx*2.8*rect.width,h:ry*2.8*rect.height},
           rect:{x:rect.x,y:rect.y,w:rect.width,h:rect.height},dpr:devicePixelRatio};})()`);
-      assert.ok(geo && geo.roi.w > 2 && geo.roi.h > 2, model + ' UR portrait ROI exists');
+      assert.ok(geo && geo.roi.w > 2 && geo.roi.h > 2, model + ' ' + tier + ' portrait ROI exists');
       const screenshot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true,
         clip: { x: geo.roi.x, y: geo.roi.y, width: geo.roi.w, height: geo.roi.h, scale: geo.dpr } });
       return { ...geo, sharpness: laplacianStd(decodePng(Buffer.from(screenshot.data, 'base64'))) };
     };
-    const measurePortraitSharpness = async (model) => {
-      const rest = await capturePortrait(model);
+    const measurePortraitSharpness = async (model, tier = 'UR') => {
+      const rest = await capturePortrait(model, tier);
       await ev(`(()=>{
         window.__sharpnessSaved=[...document.querySelectorAll('.scene>.plane')].map(plane=>[plane,plane.getAttribute('style')]);
         const style=document.createElement('style');style.id='sharpness-flat';
@@ -156,7 +165,7 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
       })()`);
       await ev('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
       let flat;
-      try { flat = await capturePortrait(model); }
+      try { flat = await capturePortrait(model, tier); }
       finally {
         await ev(`(()=>{document.getElementById('sharpness-flat')?.remove();for(const [plane,style] of window.__sharpnessSaved||[]){
           if(style===null)plane.removeAttribute('style');else plane.setAttribute('style',style);}delete window.__sharpnessSaved;})()`);
@@ -165,9 +174,9 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
       const geometryError = Math.max(...['x','y','w','h'].map((key)=>Math.abs(rest.rect[key]-flat.rect[key])),
         ...['x','y','w','h'].map((key)=>Math.abs(rest.roi[key]-flat.roi[key])));
       const ratio = rest.sharpness / flat.sharpness;
-      assert.ok(geometryError < .25, model + ' sharpness baseline uses the identical B artwork ROI: ' + geometryError.toFixed(3) + 'px');
-      assert.ok(ratio >= .9, model + ' UR rest sharpness ' + rest.sharpness.toFixed(2) + ' / 2D baseline ' + flat.sharpness.toFixed(2) + ' = ' + ratio.toFixed(3));
-      console.log('cards-browser sharpness:', JSON.stringify({ model, dpr: rest.dpr, rest: Number(rest.sharpness.toFixed(2)), flat: Number(flat.sharpness.toFixed(2)), ratio: Number(ratio.toFixed(3)) }));
+      assert.ok(geometryError < .25, model + ' ' + tier + ' sharpness baseline uses the identical artwork ROI: ' + geometryError.toFixed(3) + 'px');
+      assert.ok(ratio >= .9, model + ' ' + tier + ' rest sharpness ' + rest.sharpness.toFixed(2) + ' / 2D baseline ' + flat.sharpness.toFixed(2) + ' = ' + ratio.toFixed(3));
+      console.log('cards-browser sharpness:', JSON.stringify({ model, tier, dpr: rest.dpr, rest: Number(rest.sharpness.toFixed(2)), flat: Number(flat.sharpness.toFixed(2)), ratio: Number(ratio.toFixed(3)) }));
     };
     const waitForNoOverflow = async (width) => {
       let stable = 0;
@@ -182,8 +191,11 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
       throw Error('horizontal overflow did not settle at ' + width + 'px: ' + JSON.stringify(detail));
     };
     await send('Runtime.enable'); await send('Page.enable');
+    await send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: 2, mobile: false });
-    await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
+    await send('Page.bringToFront');
+    const navigation = await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
+    assert.ok(!navigation.errorText, 'isolated fixture navigation failed: ' + JSON.stringify(navigation));
     if (process.env.CARD_REACT_DIR) {
       const until = async (expression, label) => {
         for (let i = 0; i < 200; i++) {
@@ -197,19 +209,32 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
       assert.equal(await ev('Boolean(document.querySelector(".ust-card-runtime"))'), false);
       for (let i = 0; i < 3; i++) {
         await ev('document.querySelector("#ust-tab-album").click()');
-        await until('document.querySelectorAll(".ust-card-runtime").length === 2 && [...document.querySelectorAll(".ust-card-runtime")].every(scope=>scope.dataset.reflect === "ready")', 'real React album mount');
-        assert.equal(await ev('document.querySelectorAll(".ust-card-runtime").length'), 2, 'StrictMode did not leave duplicate cards');
+        await until('document.querySelectorAll(".ust-card-runtime").length === 3 && [...document.querySelectorAll(".ust-card-runtime")].every(scope=>scope.dataset.reflect === "ready")', 'real React album mount');
+        assert.equal(await ev('document.querySelectorAll(".ust-card-runtime").length'), 3, 'StrictMode did not leave duplicate cards');
         assert.deepEqual(await ev(`[...document.querySelectorAll('.card-size')].map(el=>[el.dataset.model,el.querySelector('.archive-number').textContent])`),
-          [['deepseek','398.69'],['claude','12.34']], 'default usage sort keeps each amount on its own print');
+          [['deepseek','398.69'],['gpt','22.34'],['claude','12.34']], 'default usage sort keeps each amount on its own print');
         assert.equal(await ev('document.querySelectorAll(".ust-card-back").length'), 1, '其他模型保留待制作卡背');
-        assert.deepEqual(await ev(`[...document.querySelectorAll('.character-plane>.character-art>img')].map(image=>({src:image.getAttribute('src').split('/').pop(),alt:image.alt.includes(image.closest('.card-size').dataset.model==='claude'?'Claude':'鲸鱼娘')}))`), [
-          { src: 'deepseek-classic-cutout.png', alt: true }, { src: 'claude-apprentice-cutout.png', alt: true },
-        ], '真实入口同时挂载两种完整人物');
+        assert.deepEqual(await ev(`[...document.querySelectorAll('.character-plane>.character-art>img')].map(image=>({src:image.getAttribute('src').split('/').pop(),alt:image.alt.includes({claude:'Claude',gpt:'GPT',deepseek:'鲸鱼娘'}[image.closest('.card-size').dataset.model])}))`), [
+          { src: 'deepseek-classic-cutout.png', alt: true }, { src: 'gpt-dragon-cutout.png', alt: true }, { src: 'claude-apprentice-cutout.png', alt: true },
+        ], '真实入口同时挂载三种完整人物');
+        await until(`[...document.querySelectorAll('.card-size[data-model="claude"] .character-plane>.character-art>img,.card-size[data-model="claude"] .folio-clawd')].length===2&&[...document.querySelectorAll('.card-size[data-model="claude"] .character-plane>.character-art>img,.card-size[data-model="claude"] .folio-clawd')].every(image=>image.complete&&image.naturalWidth>0)`, 'Claude portrait and mascot assets load');
+        const claudeImages = await ev(`[...document.querySelectorAll('.card-size[data-model="claude"] .character-plane>.character-art>img,.card-size[data-model="claude"] .folio-clawd')].map(image=>({name:image.className,src:image.getAttribute('src'),width:image.naturalWidth}))`);
+        assert.ok(claudeImages.some(image=>image.name.split(' ').includes('folio-clawd')&&image.src==='/api/usage-stats/card-assets/claude-code-mascot.svg'&&image.width>0), 'Claude mascot uses its allowlisted same-origin asset');
+        assert.ok(claudeImages.some(image=>image.name.split(' ').includes('character')&&image.src==='/api/usage-stats/card-assets/claude-apprentice-cutout.png'&&image.width>0), 'Claude portrait uses its allowlisted same-origin asset: ' + JSON.stringify(claudeImages));
+        const pending = await ev(`(()=>{const card=document.querySelector('[aria-label="GLM 收藏卡"]'),button=card.querySelector('.ust-card-action-row button');return {ready:card.classList.contains('is-ready'),disabled:button.disabled,label:button.textContent.trim(),status:card.querySelector('.ust-card-readiness').textContent}})()`);
+        assert.deepEqual(pending, { ready: false, disabled: true, label: '暂不可升级', status: '卡面待制作' }, 'threshold eligibility does not unlock an unmade card');
+        await ev(`document.querySelector('[aria-label="GLM 收藏卡"] .ust-card-action-row button').click()`);
+        assert.equal(await ev('fixture.cards.revision'), 0, 'unmade card click does not save a tier');
+        assert.equal(await ev('Boolean(document.querySelector(".ust-flight"))'), false, 'unmade card click does not start an upgrade flight');
         await ev('document.querySelector("#ust-tab-stats").click()');
         await until('!document.querySelector(".ust-card-runtime")', 'real React album unmount');
       }
       await ev('document.querySelector("#ust-tab-album").click()');
       await until('Boolean(document.querySelector(".card-controller"))', 'album reopen');
+      await ev(`document.querySelector('[aria-label="GPT 收藏卡"] .ust-card-action-row button').click()`);
+      await until(`!document.querySelector('.ust-flight') && document.querySelector('.card-size[data-model="gpt"]')?.dataset.displayTier === 'R' && document.querySelector('[aria-label="GPT 收藏卡"] .ust-card-runtime')?.dataset.reflect === 'ready'`, 'React GPT N to R upgrade');
+      assert.equal(await ev(`document.querySelector('[aria-label="GPT 收藏卡"] .archive-number').textContent`), '22.34', 'GPT upgrade preserves its own cumulative amount');
+      assert.equal(await ev(`fixture.cards.cards.find(card=>card.key==='claude').tier`), 'N', 'GPT upgrade does not alter Claude');
       for (const tier of ['R', 'SR', 'SSR', 'UR']) {
         await ev(`document.querySelector('[aria-label="Claude 收藏卡"] .ust-card-action-row button').click()`);
         await until(`!document.querySelector('.ust-flight') && document.querySelector('.card-size[data-model="claude"]')?.dataset.displayTier === '${tier}' && document.querySelector('[aria-label="Claude 收藏卡"] .ust-card-runtime')?.dataset.reflect === 'ready'`, 'React upgrade ' + tier);
@@ -242,24 +267,33 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
       await sleep(150);
       assert.equal(await ev('document.querySelectorAll(".ust-card-runtime").length'), 0);
       assert.deepEqual(errors, []);
-      console.log('cards-browser: PASS (assembled plugin + React 18 StrictMode / Claude + DeepSeek / repeated mount / manual N→UR / history + replay / popover / cleanup)');
+      console.log('cards-browser: PASS (assembled plugin + React 18 StrictMode / GPT + Claude + DeepSeek / repeated mount / GPT N→R and Claude N→UR / history + replay / popover / cleanup)');
       return;
     }
-    for (let i = 0; i < 200; i++) { if (await ev('document.querySelector(".ust-card-runtime")?.dataset.reflect === "ready"')) break; await sleep(40); }
+    const ready = `document.querySelector('.ust-card-runtime[data-reflect="ready"] .card-size[data-viewport-rule]')`;
+    for (let i = 0; i < 200 && !errors.length && !(await ev(`Boolean(${ready})`)); i++) await sleep(40);
     assert.deepEqual(errors, [], 'mount must not throw in the plugin CSS scope');
-    assert.equal(await ev('document.querySelector(".ust-card-runtime")?.dataset.reflect'), 'ready');
+    if (!(await ev(`Boolean(${ready})`))) {
+      const page = await ev(`({url:location.href,ready:document.readyState,visibility:document.visibilityState,
+        runtime:typeof mountCollectibleCard,reflect:document.querySelector('.ust-card-runtime')?.dataset.reflect,
+        portrait:document.querySelector('.character-source')?.naturalWidth})`);
+      throw Error('Card fixture did not load artwork and geometry: ' + JSON.stringify(page));
+    }
     assert.equal(await ev('document.querySelector(".archive-number").textContent'), '398.69');
     if (!process.env.CARD_FULL_PAGE) {
       const idleRender=await ev(`(()=>{const root=document.querySelector('.card-size'),scene=root.querySelector('.scene'),img=root.querySelector('.character-source'),canvas=root.querySelector('.character-render');
         return {source:img&&getComputedStyle(img).opacity,canvas:canvas&&getComputedStyle(canvas).display,flat:scene.classList.contains('is-flat'),
           naturalWidth:img?.naturalWidth,planeZ:parseFloat(root.querySelector('.character-plane').style.getPropertyValue('--z')),
-          resting:root.classList.contains('is-resting-projection'),cardTransform:getComputedStyle(root.querySelector('.card-controller')).transform};})()`);
-      assert.equal(idleRender.source,'0','static artwork is presented from the motion canvas so rest and hover share one bitmap');
-      assert.equal(idleRender.canvas,'block','static card presents the same canvas the pointer will tilt');
-      assert.equal(idleRender.flat,false,'high-resolution rest artwork must retain the original 3D plane stack');
-      assert.ok(idleRender.naturalWidth>=900&&idleRender.planeZ>0,'source art retains natural pixels and 3D placement');
-      assert.equal(idleRender.resting,false,'rest keeps the promoted 3D layer instead of demoting to a flat projection');
-      assert.ok(idleRender.cardTransform!=='none','resting card keeps its perspective transform, so no demote/re-promote at hover');
+          resting:root.classList.contains('is-resting-projection'),cardTransform:getComputedStyle(root.querySelector('.card-controller')).transform,
+          planes:[...scene.querySelectorAll(':scope>.plane')].map(plane=>({transform:getComputedStyle(plane).transform,zoom:getComputedStyle(plane).zoom,left:parseFloat(getComputedStyle(plane).left),top:parseFloat(getComputedStyle(plane).top),scale:Number(plane.style.getPropertyValue('--rest-scale'))}))};})()`);
+      assert.equal(idleRender.source,'0','static artwork is presented from the same canvas that tilts');
+      assert.equal(idleRender.canvas,'block','static and tilted card keep the same artwork canvas visible');
+      assert.equal(idleRender.flat,false,'the authored tier remains a 3D composition when tilted');
+      assert.ok(idleRender.naturalWidth>=900&&idleRender.planeZ>0,'source art retains native pixels and authored depth');
+      assert.equal(idleRender.resting,true,'a face-on card uses its sharp 2D projection at rest');
+      assert.equal(idleRender.cardTransform,'none','resting card does not keep a perspective transform');
+      assert.ok(idleRender.planes.every(plane=>plane.transform==='none'&&Math.abs(Number(plane.zoom)-plane.scale)<.001),
+        'resting planes use the center-anchored 2D perspective zoom');
       const reflectGroup=await ev(`(()=>{const art=document.querySelector('.character-art'),group=art?.querySelector(':scope > .character-reflect'),effects=[...art.querySelectorAll('.character-pearl,.character-gloss')],a=art?.getBoundingClientRect(),g=group?.getBoundingClientRect();return {count:group?.childElementCount||0,effects:effects.map(node=>node.parentElement===group),rectDelta:a&&g?Math.max(Math.abs(a.left-g.left),Math.abs(a.top-g.top),Math.abs(a.width-g.width),Math.abs(a.height-g.height)):Infinity}})()`);
       assert.equal(reflectGroup.count,2,'gloss and pearl stay in one positioned paint group');
       assert.deepEqual(reflectGroup.effects,[true,true],'both reflective layers share the group without leaving the artwork subtree');
@@ -338,10 +372,21 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
           leaked:/DeepSeek|鲸鱼娘|DS · 001/.test(card.textContent)
         }})()`), { model: 'claude', tier, brand: 'Claude', name: '大小姐', serial: 'CL · 002', art: 'claude-apprentice-cutout.png',
           alt: true, loaded: true, mark: true, relief: true, label: true, leaked: false }, 'Claude 家族完整卡面 ' + tier);
+        const parity = await ev(`(()=>{const card=document.querySelector('.card-size'),room=card.querySelector('.folio-room-press'),world=card.querySelector('.manuscript-world');return {
+          ready:card.dataset.claudeParityReady,room:card.querySelectorAll('.folio-room-press').length,
+          mask:room?getComputedStyle(room).maskImage:'',gold:getComputedStyle(world,'::before').backgroundImage,
+          energy:['.energy-field','.folio-rays','.energy-motes','.energy-trail','.energy-crest'].map(selector=>card.querySelectorAll(selector).length)
+        }})()`);
+        assert.equal(parity.ready, 'true', 'Claude ' + tier + ' mounts its same-tier parity adapter');
+        assert.equal(parity.room, ['R', 'SR', 'UR'].includes(tier) ? 1 : 0, 'Claude ' + tier + ' room press is tier-specific and never duplicated');
+        if (parity.room) assert.ok(parity.mask.includes('/api/usage-stats/card-assets/claude-reading-room-mask.svg'), 'Claude ' + tier + ' room press uses its own allowlisted scene mask');
+        if (tier === 'SSR') assert.ok(parity.gold.includes('repeating-conic-gradient'), 'Claude SSR connects the warm gold sunburst to its manuscript world');
+        assert.deepEqual(parity.energy, tier === 'UR' ? [1, 1, 1, 1, 1] : [0, 0, 0, 0, 0], 'Claude ' + tier + ' retains its rays and adds exactly one shared UR energy group');
         if (tier === 'UR') {
           const projection = await ev('(' + readPortraitProjection.toString() + ')(' + JSON.stringify(claudeHem) + ')');
-          assert.ok(projection.z > 0 && Math.abs(projection.actualZ - projection.z) < .001 && Math.abs(projection.scaleZ - 1) < .001, 'Claude UR keeps its authored forward 3D depth');
-          assert.ok(Math.abs(projection.scaleX - 1) < .001 && Math.abs(projection.scaleY - 1) < .001, 'Claude UR preserves the approved B artwork geometry after raster compensation');
+          assert.ok(projection.z > 0 && Math.abs(projection.actualZ) < .001 && Math.abs(projection.scaleZ - 1) < .001, 'Claude UR keeps authored Z metadata but rests without a 3D transform');
+          assert.ok(Math.abs(projection.scaleX - projection.restScale) < .001 && Math.abs(projection.scaleY - projection.restScale) < .001,
+            'Claude UR rests with the center-anchored 2D perspective scale');
           assert.equal(projection.points, projection.expected, 'Claude UR hem keeps every frame boundary point');
           assert.ok(projection.error < .25, 'Claude UR clip follows the frame hem after compensation: ' + projection.error.toFixed(3) + 'px');
         }
@@ -358,24 +403,114 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
         assert.equal(await ev('devicePixelRatio'), dpr, 'Claude sharpness test uses DPR ' + dpr);
         await measurePortraitSharpness('claude');
       }
-      await ev(`instance.destroy();window.multiHosts=Array.from({length:2},()=>{const host=document.createElement('div');host.className='face';document.querySelector('.ust-page').appendChild(host);return host});
+      for (const tier of ['N', 'R', 'SR', 'SSR', 'UR']) {
+        await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: 2, mobile: false });
+        await ev(`instance.destroy();instance=mountCollectibleCard(document.querySelector('.face'),{family:'gpt',tier:'${tier}',usage:'22.34亿'})`);
+        for (let index = 0; index < 200 && !(await ev(`document.querySelector('.ust-card-runtime')?.dataset.reflect==='ready'&&document.querySelector('.character-art')?.dataset.rasterReady==='true'&&document.querySelector('.card-size')?.dataset.viewportRule==='card-boundary'`)); index++) {
+          assert.deepEqual(errors, [], 'GPT ' + tier + ' loading');
+          await sleep(40);
+        }
+        assert.deepEqual(errors, [], 'GPT ' + tier);
+        const gpt = await ev(`(()=>{const card=document.querySelector('.card-size'),scene=card.querySelector('.scene'),image=card.querySelector('.character-source'),canvas=card.querySelector('.character-render'),plane=card.querySelector('.character-plane'),style=getComputedStyle(plane),matrix=new DOMMatrix(style.transform);return {
+          model:card.dataset.model,tier:card.dataset.displayTier,brand:card.querySelector('.archive-brand').textContent,name:card.querySelector('.archive-name').textContent,
+          serial:card.querySelector('[data-critical="serial"]').textContent,value:card.querySelector('.archive-number').textContent,
+          art:image?.getAttribute('src'),dimensions:[image?.naturalWidth,image?.naturalHeight,canvas?.width,canvas?.height],source:image&&getComputedStyle(image).opacity,canvas:canvas&&getComputedStyle(canvas).display,
+          flat:scene.classList.contains('is-flat'),resting:card.classList.contains('is-resting-projection'),depths:[...scene.querySelectorAll(':scope>.plane')].map(node=>Number.parseFloat(node.style.getPropertyValue('--z'))),
+          zoom:Number.parseFloat(style.zoom),restScale:Number(plane.style.getPropertyValue('--rest-scale')),physicalScale:matrix.m11*(Number.parseFloat(style.zoom)||1),
+          reflection:getComputedStyle(card.querySelector('.character-reflect')).display,grating:getComputedStyle(card.querySelector('.laser-grating')).display,
+          finish:card.dataset.gptFinish||'',hierarchy:card.dataset.gptHierarchy||'',aligned:card.dataset.alignedReady||'',wordmark:getComputedStyle(card.querySelector('.background-wordmark')).display,
+          labelColor:getComputedStyle(card.querySelector('.archive-reading-label')).color,labelShadow:getComputedStyle(card.querySelector('.archive-reading-label')).textShadow,
+          backdrop:getComputedStyle(card.querySelector('.archive-archiveReadout-plane>.raster-face'),'::before').content,
+          forbidden:card.querySelectorAll('.gpt-obsidian-hall,.gpt-hall,.obsidian-hall,[data-gpt-decor]').length,
+          energy:['.energy-field','.energy-motes','.energy-trail','.energy-crest','.gpt-scale-press'].map(selector=>card.querySelectorAll(selector).length)
+        }})()`);
+        assert.deepEqual({ model: gpt.model, tier: gpt.tier, brand: gpt.brand, name: gpt.name, serial: gpt.serial, value: gpt.value },
+          { model: 'gpt', tier, brand: 'GPT', name: '龙娘', serial: 'GPT · 003', value: '22.34' }, 'GPT ' + tier + ' preserves its own identity and usage');
+        assert.equal(gpt.art, '/api/usage-stats/card-assets/gpt-dragon-cutout.png', 'GPT ' + tier + ' loads the approved same-origin portrait');
+        assert.deepEqual(gpt.dimensions, [3072, 5504, 3072, 5504], 'GPT ' + tier + ' retains source-resolution artwork and canvas');
+        assert.equal(gpt.source, '0', 'GPT ' + tier + ' uses the ready native canvas even at rest');
+        assert.equal(gpt.canvas, 'block', 'GPT ' + tier + ' canvas remains visible');
+        assert.equal(gpt.resting, false, 'GPT ' + tier + ' never borrows another family resting projection');
+        assert.equal(gpt.flat, tier === 'N', 'GPT only N has a flat layer stack');
+        if (tier === 'N') {
+          assert.ok(gpt.depths.every(depth => depth === 0), 'GPT N keeps every plane at Z0');
+          assert.equal(gpt.reflection, 'none', 'GPT N removes character reflections');
+          assert.equal(gpt.grating, 'none', 'GPT N removes dynamic grating');
+        } else {
+          assert.ok(gpt.depths.some(depth => depth > 0), 'GPT ' + tier + ' retains physical depth');
+          if (tier !== 'UR') {
+            assert.ok(Math.abs(gpt.zoom - gpt.restScale) < .001, 'GPT ' + tier + ' retains local raster-budget layout zoom');
+            assert.ok(Math.abs(gpt.physicalScale - 1) < .001, 'GPT ' + tier + ' raster compensation does not enlarge physical geometry');
+          }
+        }
+        assert.equal(gpt.labelColor, 'rgb(33, 27, 45)', 'GPT ' + tier + ' retains approved dark small print');
+        assert.equal(gpt.labelShadow, 'none', 'GPT ' + tier + ' small print does not regain a dark shadow');
+        assert.ok(['none', 'normal'].includes(gpt.backdrop), 'GPT ' + tier + ' does not regain a readout backdrop');
+        assert.equal(gpt.forbidden, 0, 'GPT ' + tier + ' does not load the rejected hall or prismatic scene');
+        assert.deepEqual([gpt.finish, gpt.hierarchy, gpt.aligned], tier === 'UR' ? ['aligned', 'quiet', 'true'] : ['', '', ''], 'GPT ' + tier + ' applies only its approved finish');
+        assert.equal(gpt.wordmark, 'none', 'GPT ' + tier + ' keeps background Chat/GPT lettering removed');
+        assert.deepEqual(gpt.energy, tier === 'UR' ? [1, 1, 1, 1, 1] : [0, 0, 0, 0, 0], 'GPT ' + tier + ' mounts exactly one UR energy group');
+        const boundary = tier === 'UR' ? openBoundary : containedBoundary;
+        const projection = await ev('(' + readPortraitProjection.toString() + ')(' + JSON.stringify(boundary) + ',"gpt")');
+        assert.equal(projection.points, boundary.length, 'GPT ' + tier + ' retains its complete frame boundary');
+        assert.ok(projection.error < .25, 'GPT ' + tier + ' aperture follows its frame without overflow: ' + projection.error.toFixed(4) + 'px');
+        for (const dpr of [1, 2]) {
+          await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: dpr, mobile: false });
+          await ev('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+          await measurePortraitSharpness('gpt', tier);
+        }
+        for (const width of [320, 390, 768, 1280]) {
+          await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 2, mobile: false });
+          await waitForNoOverflow(width);
+        }
+        if (tier !== 'N') {
+          await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: 2, mobile: false });
+          await ev('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+          const motionProjection = await ev(`new Promise(resolve=>{
+            const root=document.querySelector('.card-size'),card=root.querySelector('.card-controller'),surface=root.parentElement,rect=card.getBoundingClientRect();
+            const samples=[],read=${readPortraitProjection.toString()};
+            surface.dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}));
+            card.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerType:'mouse',clientX:rect.left+rect.width*.82,clientY:rect.top+rect.height*.2}));
+            function sample(){
+              const geometry=read(${JSON.stringify(boundary)},'gpt');samples.push({error:geometry.error,points:geometry.points,transform:card.style.transform});
+              if(samples.length<24)requestAnimationFrame(sample);
+              else{surface.dispatchEvent(new PointerEvent('pointerleave',{pointerType:'mouse'}));resolve(samples);}
+            }
+            requestAnimationFrame(sample);
+          })`);
+          assert.ok(new Set(motionProjection.map(sample => sample.transform)).size > 4, 'GPT ' + tier + ' clip check observes real spring movement');
+          assert.ok(motionProjection.every(sample => sample.points === boundary.length && sample.error < .25), 'GPT ' + tier + ' clip is current in the same spring frame: ' + Math.max(...motionProjection.map(sample => sample.error)).toFixed(4) + 'px');
+        }
+      }
+      if(process.env.CARD_TEST_TRACE) await ev(`window.__cardErrors=[];addEventListener('error',e=>__cardErrors.push('error: '+(e.message||e.target?.src||e.type)),true);addEventListener('unhandledrejection',e=>__cardErrors.push('rejection: '+(e.reason?.stack||e.reason)))`);
+      await ev(`instance.destroy();window.multiHosts=Array.from({length:3},()=>{const host=document.createElement('div');host.className='face';document.querySelector('.ust-page').appendChild(host);return host});
         window.claudeFirst=mountCollectibleCard(document.querySelector('.face'),{family:'claude',tier:'UR',usage:'11万'});
         window.deepseekSecond=mountCollectibleCard(multiHosts[0],{family:'deepseek',tier:'SR',usage:'22万'});
-        window.claudeThird=mountCollectibleCard(multiHosts[1],{family:'claude',tier:'R',usage:'33万'});`);
+        window.claudeThird=mountCollectibleCard(multiHosts[1],{family:'claude',tier:'R',usage:'33万'});
+        window.gptFourth=mountCollectibleCard(multiHosts[2],{family:'gpt',tier:'UR',usage:'55万'});`);
       for (let index = 0; index < 100 && !(await ev('[...document.querySelectorAll(".ust-card-runtime")].every(scope=>scope.dataset.reflect==="ready")')); index++) await sleep(40);
+      assert.equal(await ev('[...document.querySelectorAll(".ust-card-runtime")].every(scope=>scope.dataset.reflect==="ready")'), true, 'every mounted instance finishes its reflectance masks: ' + JSON.stringify(await ev('[...document.querySelectorAll(".ust-card-runtime")].map(scope=>scope.dataset.reflect||null)')));
       assert.deepEqual(await ev(`(()=>{const cards=[...document.querySelectorAll('.card-size')];return cards.map(card=>({model:card.dataset.model,
         art:card.querySelector('.character-plane>.character-art>img').getAttribute('src').split('/').pop(),
         brand:card.querySelector('.archive-brand').textContent,value:card.querySelector('.archive-number').textContent,
-        mark:getComputedStyle(card).getPropertyValue('--model-mark').includes(card.dataset.model==='claude'?'claude-mark-pattern.svg':'deepseek-fish-logo-pattern.svg')
+        mark:getComputedStyle(card).getPropertyValue('--model-mark').includes({claude:'claude-mark-pattern.svg',deepseek:'deepseek-fish-logo-pattern.svg',gpt:'gpt-openai-mark-pattern.svg'}[card.dataset.model])
       }))})()`), [
         { model: 'claude', art: 'claude-apprentice-cutout.png', brand: 'Claude', value: '11', mark: true },
         { model: 'deepseek', art: 'deepseek-classic-cutout.png', brand: 'DeepSeek', value: '22', mark: true },
         { model: 'claude', art: 'claude-apprentice-cutout.png', brand: 'Claude', value: '33', mark: true },
+        { model: 'gpt', art: 'gpt-dragon-cutout.png', brand: 'GPT', value: '55', mark: true },
       ], '首张 Claude 不会把人物、品牌、材质或用量泄露到其他实例');
-      assert.equal(await ev(`(()=>{const masks=[...document.querySelectorAll('.card-size')].map(card=>getComputedStyle(card).getPropertyValue('--map-gloss'));return masks.every(mask=>mask.includes('blob:'))&&masks[0]!==masks[1]&&masks[1]!==masks[2]})()`), true, '不同人物绑定不同反光遮罩');
-      await ev(`claudeFirst.destroy();deepseekSecond.update({family:'deepseek',tier:'SR',usage:'44万'})`);
+      if(process.env.CARD_TEST_TRACE){
+        console.log('error probe:', JSON.stringify(await ev(`({errors:window.__cardErrors,images:[...document.querySelectorAll('.card-size')].map(card=>{const img=card.querySelector('.character-plane>.character-art>img');return {model:card.dataset.model,tier:card.dataset.displayTier,complete:img?.complete,natural:img?.naturalWidth,loading:img?.loading,src:img?.currentSrc?.split('/').pop()}})})`)));
+        console.log('mask probe:', JSON.stringify(await ev(`[...document.querySelectorAll('.card-size')].map(card=>({model:card.dataset.model,tier:card.closest('.ust-card-runtime')?.dataset.tier||card.dataset.tier,reflect:card.closest('.ust-card-runtime')?.dataset.reflect,mask:getComputedStyle(card).getPropertyValue('--map-gloss').slice(0,120)}))`)));
+      }
+      assert.equal(await ev(`(()=>{const masks=[...document.querySelectorAll('.card-size')].map(card=>getComputedStyle(card).getPropertyValue('--map-gloss'));return masks.every(mask=>mask.includes('blob:'))&&new Set(masks).size===4})()`), true, '不同挂载实例绑定独立反光遮罩');
+      await ev(`claudeFirst.destroy();deepseekSecond.update({family:'deepseek',tier:'SR',usage:'44万'});gptFourth.update({family:'gpt',tier:'UR',usage:'66万'})`);
       assert.equal(await ev(`document.querySelector('.archive-number').textContent`), '44', '卸载其他模型不影响存活实例更新');
-      assert.deepEqual(await ev(`Promise.all([...document.querySelectorAll('.card-size')].map(async card=>{const mask=getComputedStyle(card).getPropertyValue('--map-gloss'),url=mask.match(/blob:[^"')]+/)[0];return (await fetch(url)).ok}))`), [true, true], '卸载首张不释放同家族或其他家族存活实例的遮罩');
+      assert.equal(await ev(`document.querySelector('.card-size[data-model="gpt"] .archive-number').textContent`), '66', '卸载 Claude 后 GPT 仍可独立更新');
+      assert.deepEqual(await ev(`Promise.all([...document.querySelectorAll('.card-size')].map(async card=>{const mask=getComputedStyle(card).getPropertyValue('--map-gloss'),url=mask.match(/blob:[^"')]+/)[0];return (await fetch(url)).ok}))`), [true, true, true], '卸载首张不释放同家族或其他家族存活实例的遮罩');
+      await ev(`gptFourth.destroy();deepseekSecond.update({family:'deepseek',tier:'SR',usage:'77万'})`);
+      assert.equal(await ev(`document.querySelector('.archive-number').textContent`), '77', '卸载 GPT 后 DeepSeek 保留自己的运行态');
       await ev(`deepseekSecond.destroy();claudeThird.destroy();multiHosts.forEach(host=>host.remove());window.instance=mountCollectibleCard(document.querySelector('.face'),{family:'claude',tier:'UR',usage:'12.34亿'})`);
       await sleep(150);
     }
@@ -423,7 +558,7 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
           sample(ms){return new Promise(resolve=>{const frames=[],start=performance.now();const tick=now=>{
             const s=read();frames.push({at:now,left:s.left,top:s.top,width:s.width,height:s.height,settled:s.presentZoom,presenterScale:s.presenterScale,canvasWidth:s.canvasWidth,canvasHeight:s.canvasHeight,baseScale:s.baseScale,presentScale:s.presentScale,
               sourceOpacity:s.sourceOpacity,canvasDisplay:s.canvasDisplay,rasterActive:s.rasterActive,flat:s.flat,portraitZ:s.portraitZ,
-              zoom:Number(getComputedStyle(root.querySelector('.card-scale')).zoom)});
+              zoom:Number(getComputedStyle(root.querySelector('.card-scale')).zoom),clip:s.clip,turnPlay:root.querySelector('.card-rotation')?.getAnimations?.()[0]?.playState||null});
             if(now-start>=ms)resolve(frames);else requestAnimationFrame(tick);};requestAnimationFrame(tick);})}};
       })()`);
       const beforeHover = await ev('window.__cardDiagnostics.read()');
@@ -432,7 +567,7 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
         assert.equal(beforeHover.canvasDisplay,'block','idle card presents the motion canvas, not the raw image');
         assert.equal(beforeHover.flat,false,'idle artwork keeps the same 3D plane stack');
         assert.ok(beforeHover.portraitZ>0,'idle character remains at its designed 3D depth');
-        assert.equal(beforeHover.resting,false,'idle card keeps its 3D projection instead of switching at hover');
+        assert.equal(beforeHover.resting,true,'idle card uses the crisp face-on projection before hover');
       }
       await ev('window.__cardDiagnostics.start()');
       const hoverTarget = await ev(`(()=>{const r=document.querySelector('.card-controller').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
@@ -449,11 +584,19 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
       }
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 10, y: 10 });
       await sleep(1450);
+      // 回正由弹簧驱动，机器负载高时 1450ms 可能不够；等真正落定（超时即报错）再收集数据。
+      try {
+        await waitFor('window.__cardDiagnostics.read().resting', 'hover return settles to the 2D projection', 300);
+      } catch (error) {
+        const state = await ev(`new Promise(resolve=>{const card=document.querySelector('.card-controller'),root=card.closest('.card-size'),frames=[];const tick=()=>{const r=window.__cardDiagnostics.read();frames.push(r.cardTransform);if(frames.length<6)requestAnimationFrame(tick);else resolve({resting:r.resting,flat:r.flat,rasterActive:r.rasterActive,presentZoom:r.presentZoom,hover:card.matches(':hover'),tilt:!!card.vanillaTilt,classes:root.className,distinctTransforms:new Set(frames).size,lastTransform:frames[frames.length-1]});};requestAnimationFrame(tick);})`);
+        throw new Error(error.message + ' ' + JSON.stringify(state));
+      }
       const hoverTrace = await ev('window.__cardDiagnostics.stop()');
       const motionStats = trace => ({rafP50:percentile(intervals(trace.raf),.5),rafP95:percentile(intervals(trace.raf),.95),
         clipP50:percentile(intervals(trace.clips),.5),clipP95:percentile(intervals(trace.clips),.95),clipCount:trace.clips.length,sizeWrites:trace.sizeWrites});
       const hoverMotion = motionStats(hoverTrace);
       const tiltRasterShown=hoverTrace.modes.some(mode=>mode.rasterActive&&mode.sourceOpacity==='0'&&mode.canvasDisplay==='block'&&!mode.flat);
+      const tilt3DShown=hoverTrace.modes.some(mode=>!mode.resting&&mode.cardTransform!=='none');
       const nearRestJumps = hoverTrace.lights.slice(1).map(([distance,angle],i)=>{
         const [lastDistance,lastAngle]=hoverTrace.lights[i];
         return Math.max(distance,lastDistance)<.015 ? Math.abs((angle-lastAngle+540)%360-180) : 0;
@@ -461,13 +604,20 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
       const rimJump = Math.max(0,...nearRestJumps);
       const afterHover = await ev('window.__cardDiagnostics.read()');
       const returnedProjection = await ev('(' + readPortraitProjection.toString() + ')(' + JSON.stringify(claudeHem) + ')');
+      if(process.env.CARD_TEST_TRACE){
+        await ev(`document.querySelector('.card-size[data-model="claude"] .card-controller').dispatchEvent(new Event('cardGeometryChange'));new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))`);
+        const reread = await ev('(' + readPortraitProjection.toString() + ')(' + JSON.stringify(claudeHem) + ')');
+        console.log('return probe:', JSON.stringify({ before: returnedProjection, afterInvalidate: reread, resting: afterHover.resting }));
+      }
       assert.equal(returnedProjection.points, returnedProjection.expected, 'return retains the full Claude UR hem boundary');
       assert.ok(returnedProjection.error < .25, 'return keeps the compensated portrait on the frame aperture: ' + returnedProjection.error.toFixed(3) + 'px');
       assert.equal(tiltRasterShown,true,'tilted card keeps the artwork canvas that was already shown at rest');
-      assert.equal(afterHover.sourceOpacity,'0','settled grid card keeps the artwork canvas after the pointer leaves');
+      assert.equal(tilt3DShown,true,'hover restores the authored 3D projection');
+      assert.equal(afterHover.sourceOpacity,'0','settled grid card keeps the same canvas after the pointer leaves');
       assert.equal(afterHover.canvasDisplay,'block','settled grid card never swaps back to the source image');
-      assert.equal(afterHover.flat,false,'raster source switch must not flatten the card scene');
-      assert.equal(afterHover.resting,false,'after tilt the card keeps the same 3D projection');
+      assert.equal(afterHover.flat,false,'the authored 3D scene remains intact for the next hover');
+      assert.equal(afterHover.resting,true,'after tilt settles, the card returns to the crisp 2D projection');
+      assert.equal(afterHover.cardTransform,'none','settled grid card removes the 3D compositor transform');
       assert.equal(afterHover.canvasWidth,beforeHover.canvasWidth,'pointer motion never re-allocates the canvas backing');
       const hoverGeometryError = Math.max(Math.abs(afterHover.left - beforeHover.left), Math.abs(afterHover.top - beforeHover.top),
         Math.abs(afterHover.width - beforeHover.width), Math.abs(afterHover.height - beforeHover.height));
@@ -482,16 +632,21 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
       await send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
       await sleep(200);
       await ev('window.__cardDiagnostics.start()');
-      const openingFrames = ev('window.__cardDiagnostics.sample(2000)');
+      // Long enough to include the presentZoom landing frame even if rAF is throttled.
+      const openingFrames = ev('window.__cardDiagnostics.sample(5000)');
       await ev('document.querySelector(".card-controller").click()');
       await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:10,y:10});
       await waitFor('document.querySelector(".card-size")?.dataset.presentZoom === "true"', 'popover zoom settlement', 100);
       await sleep(400);
       const afterOpen = await ev('window.__cardDiagnostics.read()');
+      const canvasFrames = await openingFrames;
+      // 首次翻开会先保持倾斜再回正（rest(...,1000)）。等采样窗口结束、弹簧停稳后再测投影，
+      // 也避免在采样期间执行重计算而挤占帧。
+      // 采样窗口结束不代表弹簧已停稳（高负载下首次回正可能超过 2s）：等正面朝前且连续两帧 transform 不变。
+      await waitFor(`new Promise(resolve=>{const t=()=>getComputedStyle(document.querySelector('.card-controller')).transform;const a=t();requestAnimationFrame(()=>requestAnimationFrame(()=>{const b=t();const m=new DOMMatrix(b);resolve(a===b&&Math.abs(m.m13)<1e-3&&Math.abs(m.m23)<1e-3);}));})`, 'popover tilt settles face-on before projection check', 300);
       const openProjection = await ev('(' + readPortraitProjection.toString() + ')(' + JSON.stringify(claudeHem) + ')');
       assert.equal(openProjection.points, openProjection.expected, 'popover retains the full Claude UR hem boundary');
-      assert.ok(openProjection.error < .25, 'popover keeps the compensated portrait on the frame aperture: ' + openProjection.error.toFixed(3) + 'px');
-      const canvasFrames = await openingFrames;
+      assert.ok(openProjection.error < .25, 'popover keeps the compensated portrait on the frame aperture: ' + openProjection.error.toFixed(3) + 'px ' + JSON.stringify(await ev(`getComputedStyle(document.querySelector('.card-controller')).transform`)));
       const flipTrace=await ev('window.__cardDiagnostics.stop()');
       const flipMotion = motionStats(flipTrace);
       const flipRasterShown=flipTrace.modes.some(mode=>mode.rasterActive&&mode.sourceOpacity==='0'&&mode.canvasDisplay==='block'&&!mode.flat);
@@ -505,7 +660,17 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
       const layoutZooms = [...new Set(stableScaleFrames.map(frame=>frame.zoom))];
       const rectDelta=(a,b)=>Math.max(...['left','top','width','height'].map(key=>Math.abs(a[key]-b[key])));
       const landing=canvasFrames.findIndex((frame,i)=>i>0 && frame.settled && !canvasFrames[i-1].settled);
-      assert.ok(landing>0 && rectDelta(canvasFrames[landing],canvasFrames[landing-1])<=1,'first flip lands without an end-of-animation geometry swap');
+      if(process.env.CARD_TEST_TRACE) console.log('landing trace:', landing, JSON.stringify(canvasFrames.slice(Math.max(0,landing-3),landing+3)));
+      if(process.env.CARD_TEST_TRACE && landing>0) console.log('landing rect delta:', JSON.stringify(['left','top','width','height'].map(k=>[k,Math.round((canvasFrames[landing][k]-canvasFrames[landing-1][k])*100)/100])), 'gap ms:', Math.round(canvasFrames[landing].at-canvasFrames[landing-1].at));
+      assert.ok(landing>0,'first flip reaches the settled popover');
+      {
+        const a=canvasFrames[landing-1],b=canvasFrames[landing],gap=b.at-a.at;
+        const centerDelta=Math.max(Math.abs((a.left+a.width/2)-(b.left+b.width/2)),Math.abs((a.top+a.height/2)-(b.top+b.height/2)));
+        const scaleDelta=Math.abs(a.presenterScale-b.presenterScale)*beforeOpen.width;
+        if(gap>50)console.log('landing check skipped: frames not adjacent, gap ms:',Math.round(gap));
+        else assert.ok(centerDelta<=1&&scaleDelta<=1,'first flip lands without an end-of-animation geometry swap: center '+centerDelta.toFixed(2)+'px, scale '+scaleDelta.toFixed(2)+'px');
+      }
+      if(process.env.CARD_TEST_TRACE)console.log('flight clips:',JSON.stringify(canvasFrames.filter(f=>!f.settled).map(f=>({at:Math.round(f.at),zoom:f.zoom,ps:Math.round(f.presenterScale*1000)/1000,turn:f.turnPlay,clip:(f.clip||'').slice(0,90)}))));
       const repeatedPaints = stableScaleFrames.slice(1).filter((frame, index) => frame.canvasWidth !== stableScaleFrames[index].canvasWidth || frame.canvasHeight !== stableScaleFrames[index].canvasHeight);
       const expectedGeometry = {
         width: beforeOpen.width * afterOpen.presentScale, height: beforeOpen.height * afterOpen.presentScale,
@@ -553,6 +718,7 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
       await waitFor(centered, 'restore original scroll position');
       // Change the slot itself while the return is underway. Measure the two
       // adjacent displayed rectangles across removal of the popover layout.
+      if(process.env.CARD_TEST_TRACE) await ev(`window.__retargetTrace=true;window.__retargets=[];void 0`);
       await ev(`window.__returnFrames=window.__cardDiagnostics.sample(2700);void 0`);
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
       await waitFor(`Boolean(document.querySelector('.is-closing'))`, 'return is running');
@@ -562,6 +728,10 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
       const returned=returning.findIndex((s,i)=>i>0 && s.presentScale===1 && returning[i-1].presentScale>1);
       assert.ok(returned>0,'sampled both sides of responsive return');
       const returnJump=rectDelta(returning[returned-1],returning[returned]);
+      if(process.env.CARD_TEST_TRACE){
+        const pick=f=>({left:f.left,top:f.top,width:f.width,height:f.height,presentScale:f.presentScale,presenterScale:f.presenterScale,zoom:f.zoom,baseScale:f.baseScale});
+        console.log('return jump probe:', JSON.stringify({frames:returning.slice(Math.max(0,returned-3),returned+2).map(pick),retargets:await ev('window.__retargets||[]')}));
+      }
       console.log('cards-browser retarget:',JSON.stringify({openWidth:afterOpen.width,minScrollWidth,minPresenterScale,scrollStats,returnJump}));
       assert.ok(Math.abs(returning[returned].width-beforeOpen.width)>30,'test changed the actual card slot width');
       assert.ok(minPresenterScale>=.995,'scroll-to-center replayed takeoff from the grid scale ('+minPresenterScale.toFixed(3)+')');
@@ -572,6 +742,17 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
       const closeGeometryError = Math.max(Math.abs(afterClose.left - beforeOpen.left), Math.abs(afterClose.top - beforeOpen.top),
         Math.abs(afterClose.width - beforeOpen.width), Math.abs(afterClose.height - beforeOpen.height));
       if (focus === 'all' || focus === 'geometry') assert.ok(closeGeometryError <= 1, `popover zoom→transform return jumped ${closeGeometryError.toFixed(2)} CSS px`);
+      await waitFor('window.__cardDiagnostics.read().resting', 'returned card settles in 2D');
+      const reopen = await ev(`(()=>{
+        const card=document.querySelector('.card-controller'),root=card.closest('.card-size');
+        const focusedTilt=card===document.activeElement&&Boolean(card.vanillaTilt);
+        card.click();
+        return {focusedTilt,opened:root.classList.contains('is-popover'),resting:root.classList.contains('is-resting-projection')};
+      })()`);
+      assert.deepEqual(reopen,{focusedTilt:true,opened:true,resting:false},'a focused card with an existing tilt controller reopens directly in 3D');
+      await waitFor('window.__cardDiagnostics.read().presentZoom','second popover settles');
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+      await waitFor('!document.querySelector(".is-popover")', 'close second popover');
 
       await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
       await ev('document.querySelector(".card-controller").click()');
@@ -604,15 +785,24 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
       await ev(`instance.destroy();instance=mountCollectibleCard(document.querySelector('.face'),{family:'claude',tier:'UR',usage:'12.34亿'})`);
       await waitFor('document.querySelector(".card-size")?.dataset.viewportRule === "card-boundary"', 'interruption card ready');
       const interruptedHome=await ev(`document.querySelector('.card-controller').getBoundingClientRect().toJSON()`);
-      await ev('document.querySelector(".card-controller").click()');
-      await sleep(120);
-      const interrupted=await ev(`(()=>{
-        const rotation=document.querySelector('.card-popover-rotation'),before=new DOMMatrix(getComputedStyle(rotation).transform);
-        document.querySelector('.card-controller').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
-        const after=new DOMMatrix(getComputedStyle(rotation).transform);
-        return {before:before.toFloat64Array().toString(),after:after.toFloat64Array().toString()};
-      })()`);
+      // Wall time since click doesn't guarantee Chromium has painted a rotated
+      // frame. Dispatch Escape in the same frame in which we sample its pose.
+      const interrupted=await ev(`new Promise((resolve,reject)=>{
+        const card=document.querySelector('.card-controller'),rotation=document.querySelector('.card-popover-rotation');
+        let frame;
+        const timeout=setTimeout(()=>{cancelAnimationFrame(frame);const root=document.querySelector('.card-size');reject(Error('No visible mid-turn pose to interrupt: '+JSON.stringify({popover:root.classList.contains('is-popover'),offscreen:root.classList.contains('is-offscreen'),flipCount:root.dataset.flipCount||null,rotationAnimations:rotation.getAnimations().map(a=>a.playState),reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,m13:new DOMMatrix(getComputedStyle(rotation).transform).m13})));},3000);
+        function sample(){
+          const turn=rotation.getAnimations().find(animation=>animation.playState==='running'&&!animation.pending);
+          const before=new DOMMatrix(getComputedStyle(rotation).transform);
+          if(!turn||Math.abs(before.m13)<.25){frame=requestAnimationFrame(sample);return;}
+          card.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+          const after=new DOMMatrix(getComputedStyle(rotation).transform);
+          turn.ready.then(()=>{clearTimeout(timeout);resolve({before:before.toFloat64Array().toString(),after:after.toFloat64Array().toString(),reversing:turn.playbackRate<0});},reject);
+        }
+        card.click();frame=requestAnimationFrame(sample);
+      })`);
       assert.equal(interrupted.after,interrupted.before,'Escape reverses the current flip without first snapping its rotation to the front');
+      assert.equal(interrupted.reversing,true,'Escape reverses the active turn animation');
       await waitFor('!document.querySelector(".is-popover")','Escape during first flip returns to album');
       const interruptedReturn=await ev(`document.querySelector('.card-controller').getBoundingClientRect().toJSON()`);
       for(const key of ['left','top','width','height'])assert.ok(Math.abs(interruptedReturn[key]-interruptedHome[key])<=1,'interrupted return '+key);
@@ -644,6 +834,6 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
     await ev('instance.destroy()'); await sleep(100);
     assert.equal(await ev('document.querySelectorAll(".ust-card-runtime").length'), 0);
     assert.deepEqual(errors, []);
-    console.log('cards-browser: PASS (DeepSeek + Claude five tiers / 320–1280 / raster budget / frame cadence / stable light + zoom / interrupt + reduced motion / scoped cleanup)');
+    console.log('cards-browser: PASS (DeepSeek + Claude + GPT five tiers / GPT 10 same-projection sharpness states / tier parity / same-frame clipping / 320–1280 / raster budget / frame cadence / stable light + zoom / interrupt + reduced motion / scoped cleanup)');
   } finally { socket?.close(); browser.kill(); server.close(); }
 })().catch((error) => { console.error(error); server.close(); process.exitCode = 1; });

@@ -261,9 +261,9 @@
 .original-scale-study[data-model="claude"] .archive-brand {
   left: 23px;
   top: 39px;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 5px;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
   color: #faf2e6;
 }
 .original-scale-study[data-model="claude"] .archive-brand > span:last-child {
@@ -272,9 +272,11 @@
 }
 .original-scale-study[data-model="claude"] .archive-logo {
   display: block;
-  width: 23px;
-  height: 23px;
-  background: #eeaa87;
+  flex: none;
+  width: 19px;
+  height: 19px;
+  background: #D97757;
+  filter: drop-shadow(0 0 1.5px #18141d) drop-shadow(0 1px 2px #18141dcc);
 }
 .original-scale-study[data-model="claude"] .archive-name {
   left: 17px;

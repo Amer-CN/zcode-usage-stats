@@ -42,6 +42,12 @@
       art: 'claude-apprentice-cutout.png', width: 941, height: 1672, face: '0.50584485 0.11901914 0.05844846 0.03588517',
       alt: 'Claude 大小姐，橙色长发簪着花，身穿米白橙黑长裙，手捧摊开的书，指尖旁漂浮着纸页',
       mark: 'claude-mark-pattern.svg', relief: 'claude-mark.svg', wordmark: [], setting: 'scriptorium'
+    },
+    gpt: {
+      brand: 'GPT', nickname: '龙娘', serial: 'GPT · 003', signature: 'GPT',
+      art: 'gpt-dragon-cutout.png', width: 3072, height: 5504, face: '0.48437500 0.15116279 0.06673177 0.03960756',
+      alt: 'GPT 白紫龙娘，银白长发与紫色眼睛，龙角、龙翼与鳞尾，身穿结绳纹样白裙',
+      mark: 'gpt-openai-mark-pattern.svg', relief: 'gpt-openai-mark.svg', wordmark: ['GPT'], setting: 'dragon'
     }
   };
   const plain = { brand: '模型', nickname: '收藏卡', serial: '', signature: '', width: 340, height: 476, face: '', alt: '', wordmark: [] };
@@ -63,8 +69,9 @@
     const id = name => (main ? ` id="${name}"` : '');
     const art = `<img class="character"${id('character')}${material.art ? ` src="${material.art}"` : ''} width="${material.width}" height="${material.height}" alt="${main ? material.alt : ''}" draggable="false" data-face="${material.face}">`;
     const manuscript = material.setting === 'scriptorium';
-    const world = manuscript ? '<span class="manuscript-world"></span>' : '<span class="sea-world"></span><span class="distant-orb"></span><span class="sea-stars"></span>';
-    const distant = manuscript ? readingRoom : '<span class="whale-relief optical"></span><span class="water-emboss optical"></span><span class="constellation"></span><span class="water-orbit orbit-one"></span><span class="water-orbit orbit-two"></span>';
+    const dragon = material.setting === 'dragon';
+    const world = manuscript ? '<span class="manuscript-world"></span>' : dragon ? '<span class="dragon-world"></span>' : '<span class="sea-world"></span><span class="distant-orb"></span><span class="sea-stars"></span>';
+    const distant = manuscript ? readingRoom : dragon ? '<span class="dragon-crest optical"></span><svg class="dragon-orbits" viewBox="0 0 340 476" fill="none" aria-hidden="true"><circle cx="170" cy="193" r="126"/><circle cx="170" cy="193" r="132"/><path d="M38 193h12m240 0h12M170 61v12m0 240v12M77 100l8 8m170 170 8 8M77 286l8-8m170-170 8-8"/></svg>' : '<span class="whale-relief optical"></span><span class="water-emboss optical"></span><span class="constellation"></span><span class="water-orbit orbit-one"></span><span class="water-orbit orbit-two"></span>';
     return `<span class="card-presenter"><span class="card-popover-rotation"><span class="card-scale"${id('cardScale')}><button class="card-controller"${id('card')} type="button" aria-describedby="cardHelp" aria-expanded="false"><span class="scene"${id('scene')}>`+
       `<span class="plane background-plane" data-plane="background" data-thickness="3.2"><span class="card-stock"></span><span class="world-clip">${world}<span class="background-finish optical" aria-hidden="true"><span class="holo-card__sparkle"></span><span class="directional-sheen"></span><span class="window-scan"></span></span></span></span>` +
       `<span class="plane distant-plane" data-plane="distant" data-thickness="0.5" aria-hidden="true">${distant}</span>` +
@@ -150,6 +157,12 @@
       const rays = document.createElement('span');
       rays.className = 'folio-rays optical';
       energyField.appendChild(rays);
+      return;
+    }
+    if (materialOf(root.dataset.model).setting === 'dragon') {
+      const glints = document.createElement('span');
+      glints.className = 'dragon-glints optical';
+      energyField.appendChild(glints);
       return;
     }
     ['energy-motes', 'energy-trail'].forEach(name => {
@@ -299,8 +312,9 @@
           masksByModel.set(model, masks);
         } catch (error) {
           if (generation !== maskGeneration) return;
-          if (error.name !== 'SecurityError') throw error;
           targets.forEach(target => { target.dataset.reflect = 'unavailable'; });
+          // 任何失败都要落一个终态，避免 reflect 永远为空；非跨域错误仍抛出以便暴露。
+          if (error.name !== 'SecurityError') throw error;
         }
       };
       if (image.complete && image.naturalWidth) build();

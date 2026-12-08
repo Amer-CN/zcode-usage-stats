@@ -67,6 +67,14 @@
    rastered at device scale, so only real CSS size keeps it sharp. card-comparison.js
    sets --card-zoom while a popover is settled. */
 .original-scale-study .card-scale{transform:none;zoom:var(--card-zoom,var(--card-scale,1))}
+/* Face-on, Z just magnifies each plane around the card center. Use real layout
+   zoom here rather than a scaled compositor layer (including the rim and ink). */
+.original-scale-study.is-resting-projection :is(.card-controller,.scene>.plane,.depth-probe){transform:none!important}
+.original-scale-study.is-resting-projection .scene>.plane{
+  inset:auto;width:340px;height:476px;
+  left:calc(170px / var(--rest-scale) - 170px);top:calc(238px / var(--rest-scale) - 238px);
+  zoom:var(--rest-scale)
+}
 .card-size.is-closing .card-presenter{z-index:60}
 .card-size.is-popover .card-controller{cursor:pointer}
 .card-size.is-popover .card-controller.dragging{cursor:grabbing}

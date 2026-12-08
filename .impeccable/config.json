@@ -1,0 +1,86 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "tests/preview-dark-1280.html",
+          "tests/preview-dark-320.html",
+          "tests/preview-dark-410.html",
+          "tests/preview-dark-620.html",
+          "tests/preview-dark-900.html"
+        ],
+        "createdAt": "2026-12-07T08:11:26.789Z",
+        "reason": "Agent: generated, Git-ignored acceptance preview fixtures; production CSS remains in scope"
+      },
+      {
+        "rule": "tiny-text",
+        "value": "*",
+        "files": [
+          "tests/preview-dark-1280.html",
+          "tests/preview-dark-320.html",
+          "tests/preview-dark-410.html",
+          "tests/preview-dark-620.html",
+          "tests/preview-dark-900.html"
+        ],
+        "createdAt": "2026-12-07T08:11:26.992Z",
+        "reason": "Agent: generated, Git-ignored acceptance preview fixtures; production CSS remains in scope"
+      },
+      {
+        "rule": "undersized-ui-text",
+        "value": "*",
+        "files": [
+          "tests/preview-dark-1280.html",
+          "tests/preview-dark-320.html",
+          "tests/preview-dark-410.html",
+          "tests/preview-dark-620.html",
+          "tests/preview-dark-900.html"
+        ],
+        "createdAt": "2026-12-07T08:11:27.176Z",
+        "reason": "Agent: generated, Git-ignored acceptance preview fixtures; production CSS remains in scope"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "sfmono-regular",
+        "files": [
+          "tests/preview-dark-1280.html",
+          "tests/preview-dark-320.html",
+          "tests/preview-dark-410.html",
+          "tests/preview-dark-620.html",
+          "tests/preview-dark-900.html"
+        ],
+        "createdAt": "2026-12-07T08:11:27.374Z",
+        "reason": "Agent: monospace code prompt in generated, Git-ignored acceptance preview fixtures; production CSS remains in scope"
+      },
+      {
+        "rule": "gradient-text",
+        "value": "*",
+        "files": [
+          "tests/preview-dark-1280.html",
+          "tests/preview-dark-320.html",
+          "tests/preview-dark-410.html",
+          "tests/preview-dark-620.html",
+          "tests/preview-dark-900.html"
+        ],
+        "createdAt": "2026-12-07T08:11:27.573Z",
+        "reason": "Agent: generated, Git-ignored acceptance preview fixtures; production CSS remains in scope"
+      },
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          "tests/preview-dark-1280.html",
+          "tests/preview-dark-320.html",
+          "tests/preview-dark-410.html",
+          "tests/preview-dark-620.html",
+          "tests/preview-dark-900.html"
+        ],
+        "createdAt": "2026-12-07T08:11:27.789Z",
+        "reason": "Agent: generated, Git-ignored acceptance preview fixtures; production CSS remains in scope"
+      }
+    ]
+  }
+}

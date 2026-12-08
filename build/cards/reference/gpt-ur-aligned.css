@@ -1,0 +1,114 @@
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"] .foil-clip {
+  --model-mark: url("gpt-openai-mark-foil.svg");
+  --band: #c7dff5b8 48.5%, #d6b9ef99 50%, #efcfbd8f 52%;
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"] .card-stock {
+  background: linear-gradient(145deg, #171a32, #302943 48%, #131e2d);
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"] .dragon-world {
+  background: radial-gradient(ellipse at 63% 28%, #7f88ba5c 0 8%, transparent 42%),
+    radial-gradient(ellipse at 21% 72%, #52678c5e 0 12%, transparent 53%),
+    linear-gradient(152deg, #171b32, #282941 39%, #343652 61%, #182438);
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"] .dragon-world::after {
+  content: "";
+  position: absolute;
+  inset: -28%;
+  background: linear-gradient(113deg, transparent 38%, #c3b3ef12 44%, #c7ddf324 48%, transparent 54%);
+  transform: rotate(-10deg);
+  opacity: calc(.7 + var(--distance)*.25);
+  pointer-events: none;
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"] .gpt-scale-press {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(112deg, #b9e4ef, #c8b8ec 35%, #debce5 58%, #e7d2b6 78%, #b7dbe7)
+    calc(50% - var(--px)*105%) calc(50% - var(--py)*78%) / 225% 225%;
+  mask: url("gpt-scale-engraving.svg") 0 4px / 76px 104px repeat;
+  opacity: calc(.34 + var(--distance)*.24);
+  filter: drop-shadow(0 1px 0 #070c20c4);
+  pointer-events: none;
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"] .dragon-crest {
+  background: linear-gradient(132deg, #252e4e 0% 20%, #566b86 30%, #cedcea 36.5%, #f0f7ff 38%, #8997b1 40%, #384660 46%, #94a2bc 59%, #c0b0d9 65%, #33354f 75%, #79829b 100%)
+    calc(50% - var(--px)*105%) calc(50% - var(--py)*78%) / 225% 225%;
+  opacity: calc(.53 + var(--distance)*.24);
+  filter: drop-shadow(1px 2px 0 #020615cc) drop-shadow(-1px -.75px 0 #e5f6ff9c);
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"] .dragon-crest::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(145deg, #e4dcff45, #8c9abc22 52%, #d6f7ff2c)
+    calc(50% + var(--px)*90%) calc(50% + var(--py)*70%) / 225% 225%;
+  transform: translate(-4px, -4px);
+  opacity: calc(.42 + var(--distance)*.22);
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"] .background-wordmark {
+  font-size: 92px;
+  color: #c6c4f368;
+  text-shadow: 0 0 8px #b7a4e636, 0 1px #ecddff42;
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"] .dragon-orbits {
+  stroke: #d1c5df;
+  opacity: .28;
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"] .archive-archiveReadout-plane > .raster-face::before {
+  inset: 378px 18px 14px;
+  background: linear-gradient(180deg, transparent, #151626d1 22%, #171628db 64%, #141624c4 91%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 3% 97%, transparent);
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"][data-gpt-hierarchy="quiet"] .foil-clip {
+  --gpt-brand-quiet-zone: linear-gradient(180deg, transparent 0 62px, #000 96px 370px, transparent 432px);
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"][data-gpt-hierarchy="quiet"] .background-wordmark {
+  display: none;
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"][data-gpt-hierarchy="quiet"] .gpt-scale-press {
+  opacity: calc(.12 + var(--distance)*.16);
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"][data-gpt-hierarchy="quiet"] .dragon-orbits {
+  opacity: calc(.055 + var(--distance)*.04);
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"][data-gpt-hierarchy="quiet"] .laser-grating {
+  opacity: calc(.02 + var(--distance)*.16);
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"][data-gpt-hierarchy="quiet"] .background-finish::before {
+  opacity: calc(.09 + var(--distance)*.28);
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"][data-gpt-hierarchy="quiet"] .background-finish::after {
+  background: radial-gradient(ellipse 58px 110px at var(--mx) var(--my), #f5f7ff9e 0, #dbe8ff38 18%, transparent 72%);
+  opacity: calc(.14 + var(--distance)*.30);
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"][data-gpt-hierarchy="quiet"] .background-finish .directional-sheen {
+  background-image: linear-gradient(116deg, transparent 42%, #a4c5e61a 47%, #edf6ff70 49.3%, #d4b9e859 50.2%, #a3d8e424 53%, transparent 58%);
+  opacity: calc(.18 + var(--distance)*.24);
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"][data-gpt-hierarchy="quiet"] .dragon-crest {
+  background-image: linear-gradient(132deg, #20273e 0% 24%, #4c5a72 33%, #90a2b8 35.5%, #dbe7f5 37.5%, #fafcff 38.3%, #96a6bc 39.8%, #232d47 43%, #60718a 57%, #b5a6c9 63%, #3c3854 68%, #1e263d 77%, #6d7993 100%);
+  background-size: 165% 165%;
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"][data-gpt-hierarchy="quiet"] .dragon-crest::after {
+  background-image: linear-gradient(145deg, transparent 0 46%, #dcd7f542 48%, #f4f8ff80 49.5%, #c0d9f342 51%, transparent 53% 100%);
+  opacity: calc(.14 + var(--distance)*.14);
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"][data-gpt-hierarchy="quiet"] .etched-foil {
+  mask-image: var(--gpt-brand-quiet-zone);
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"][data-gpt-hierarchy="quiet"] .foil-band {
+  mask-image: var(--gpt-brand-quiet-zone), var(--model-mark), var(--model-mark);
+  mask-position: 0 0, 0 0, 87px 76px;
+  mask-size: 100% 100%, 174px 152px, 264px 231px;
+  mask-repeat: no-repeat, repeat, repeat;
+  mask-composite: intersect, add;
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"][data-gpt-hierarchy="quiet"] .archive-archiveReadout-plane > .raster-face::before {
+  content: none;
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"][data-gpt-hierarchy="quiet"] .archive-reading > strong {
+  color: #fff3c7;
+}
+[data-model="gpt"][data-gpt-finish="aligned"][data-display-tier="UR"][data-gpt-hierarchy="quiet"] :is(.archive-reading-label, .archive-unit, .archive-foot, .archive-foot > span) {
+  color: #211b2d;
+  text-shadow: none;
+}

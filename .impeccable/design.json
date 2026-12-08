@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-03T00:00:00.000Z",
+  "generatedAt": "2026-12-07T07:58:27.000Z",
   "title": "Design System: zcode-usage-stats",
   "extensions": {
     "colorMeta": {
@@ -84,7 +84,7 @@
       "name": "主操作",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "逐级手动升级与应用日期。",
+      "description": "只有已制作正式卡面且用量门槛达标的家族可逐级手动升级；待制作卡面继续积累用量但不可升级；也用于应用日期。",
       "html": "<button class=\"ds-primary\">升级至 SR</button>",
       "css": ".ds-primary{font:550 12px/1.5 system-ui;min-height:36px;padding:7px 13px;color:#fff;background:#3D6FD8;border:1px solid #3D6FD8;border-radius:7px;cursor:pointer;transition:filter .16s,transform .16s}.ds-primary:hover{filter:brightness(.93)}.ds-primary:active{transform:translateY(1px)}.ds-primary:focus-visible{outline:2px solid #4176E6;outline-offset:3px}"
     },

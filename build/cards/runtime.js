@@ -11,6 +11,10 @@ function mountCollectibleCard(host, options) {
   root.dataset.displayTier = options.tier;
   root.dataset.tier = options.tier === "UR" ? "PR" : options.tier;
   if (options.tier === "UR") root.dataset.finish = "energy";
+  if (options.family === "gpt" && options.tier === "UR") {
+    root.dataset.gptFinish = "aligned";
+    root.dataset.gptHierarchy = "quiet";
+  }
   stage.appendChild(root);
   scope.appendChild(stage);
   host.appendChild(scope);

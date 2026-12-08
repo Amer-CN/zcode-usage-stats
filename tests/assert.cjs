@@ -221,11 +221,19 @@ function check(cond, msg) { if (cond) notes.push('  PASS ' + msg); else fails.pu
       if (A.x < B.x + B.w - 0.01 && B.x < A.x + A.w - 0.01 && A.y < B.y + B.h - 0.01 && B.y < A.y + A.h - 0.01) overlapR++;
     }
     check(overlapR === 0, '命中矩形互不重叠（重叠 ' + overlapR + ' 对）');
-    // 命中面积必须显著大于最小视觉点（解决"小点难触发"）
+    // 命中面积必须显著大于最小视觉点（解决"小点难触发"）。
+    // 只在最小点落在 rMin 档时检查：点本身已大于 rMin 就不存在难触发问题（如 weekly 各周用量接近时）。
     const minHitArea = hitCells.length ? Math.min(...hitCells.map((r) => r.w * r.h)) : 0;
     const visR = circle(ht || '').filter((c) => /ust-qf/.test(c.cls)).map((c) => c.r);
-    const minDotArea = visR.length ? Math.PI * Math.min(...visR) ** 2 : 1;
-    check(minHitArea >= minDotArea * 4, '命中面积 ≥ 最小点的 4 倍（' + minHitArea.toFixed(0) + ' vs ' + minDotArea.toFixed(1) + ' px²）');
+    const minR = visR.length ? Math.min(...visR) : 0;
+    const minDotArea = visR.length ? Math.PI * minR ** 2 : 1;
+    const hitPitch = hitCells.length ? Math.min(...hitCells.map((r) => Math.min(r.w, r.h))) : 0;
+    const rMinExpected = Math.max(2.4, Math.min(3.2, hitPitch * 0.27)); // 与 body.js rMin 同式
+    if (minR <= rMinExpected + 0.01) {
+      check(minHitArea >= minDotArea * 4, '命中面积 ≥ 最小点的 4 倍（' + minHitArea.toFixed(0) + ' vs ' + minDotArea.toFixed(1) + ' px²）');
+    } else {
+      console.log('  SKIP 命中面积 4 倍检查：最小点 r=' + minR.toFixed(2) + ' > rMin ' + rMinExpected.toFixed(2) + '（点已足够大）');
+    }
     check(!/class="ust-qf\d"[^>]*onMouseEnter/.test(ht || '') && !/ust-dot-quiet"[^>]*onMouseEnter/.test(ht || ''), '视觉点不绑事件（事件统一在命中层）');
     // 核心：可见段数不得超过预设容量，否则必然撞色
     const CAP = 6; // PALM.SER 六色

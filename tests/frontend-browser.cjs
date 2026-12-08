@@ -22,27 +22,49 @@ const root = path.join(__dirname, '..');
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-frontend-'));
   const debugPort = process.env.FRONTEND_DEBUG_PORT || '';
   const browser = spawn(process.env.CARD_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', [
-    '--headless', '--no-first-run', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--remote-debugging-port=' + (debugPort || '0'), '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
+    '--headless', '--no-first-run', '--disable-extensions', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--remote-debugging-port=' + (debugPort || '0'), '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
   let socket;
   try {
     let port;
     for (let i = 0; i < 300 && !port; i++) {
-      if (debugPort) { try { if ((await fetch('http://127.0.0.1:' + debugPort + '/json/version')).ok) port = debugPort; } catch {} }
+      if (debugPort) { try { if ((await fetch('http://127.0.0.1:' + debugPort + '/json/version', { signal: AbortSignal.timeout(1000) })).ok) port = debugPort; } catch {} }
       else { try { port = fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch {} }
       await sleep(30);
     }
     assert.ok(port, 'browser started');
-    const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
+    const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT', signal: AbortSignal.timeout(10000) })).json();
     socket = new WebSocket(target.webSocketDebuggerUrl);
-    await new Promise((resolve) => { socket.onopen = resolve; });
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error('Timed out connecting to DevTools')), 10000);
+      socket.onopen = () => { clearTimeout(timer); resolve(); };
+      socket.onerror = () => { clearTimeout(timer); reject(Error('Could not connect to DevTools')); };
+    });
     let id = 0; const calls = new Map(), errors = [];
     socket.onmessage = ({ data }) => {
       const packet = JSON.parse(data);
       if (packet.method === 'Runtime.exceptionThrown') errors.push(packet.params.exceptionDetails.exception?.description || packet.params.exceptionDetails.text);
       const call = calls.get(packet.id);
-      if (call) { calls.delete(packet.id); packet.error ? call.reject(Error(JSON.stringify(packet.error))) : call.resolve(packet.result); }
+      if (call) {
+        calls.delete(packet.id); clearTimeout(call.timer);
+        packet.error ? call.reject(Error(JSON.stringify(packet.error))) : call.resolve(packet.result);
+      }
     };
-    const send = (method, params = {}) => new Promise((resolve, reject) => { const key = ++id; calls.set(key, { resolve, reject }); socket.send(JSON.stringify({ id: key, method, params })); });
+    socket.onclose = () => {
+      for (const { reject, timer, method } of calls.values()) {
+        clearTimeout(timer); reject(Error('DevTools connection closed during ' + method));
+      }
+      calls.clear();
+    };
+    // CDP 本身不承诺回复；浏览器停帧时不能让门禁永久等一张截图。
+    const send = (method, params = {}) => new Promise((resolve, reject) => {
+      if (socket.readyState !== WebSocket.OPEN) return reject(Error('DevTools not connected: ' + method));
+      const key = ++id;
+      const timer = setTimeout(() => {
+        calls.delete(key); reject(Error('Timed out waiting for DevTools ' + method));
+      }, 30000);
+      calls.set(key, { resolve, reject, timer, method });
+      socket.send(JSON.stringify({ id: key, method, params }));
+    });
     const ev = async (expression) => {
       const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
       if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
@@ -53,7 +75,10 @@ const root = path.join(__dirname, '..');
         assert.deepEqual(errors, [], label);
         if (await ev(expression)) return;
         // Headless 等待时主动请求合成帧，不修改动画时钟或完成状态。
-        if (i % 10 === 0) await send('Page.captureScreenshot', { format: 'jpeg', quality: 1 });
+        if (i % 10 === 0) {
+          try { await send('Page.captureScreenshot', { format: 'jpeg', quality: 1 }); }
+          catch (error) { throw Error(label + ': ' + error.message, { cause: error }); }
+        }
         await sleep(40);
       }
       const state = await ev(`({visibility:document.visibilityState,focused:document.hasFocus(),active:document.activeElement?.className,
@@ -224,8 +249,20 @@ const root = path.join(__dirname, '..');
     await sameRankingPanel('模型明细');
     await ev('rankingPanel.querySelector(".ust-insight-clear").click()');
     await sameRankingPanel('消耗最高的会话');
-    // 错误不吞掉升级入口；成功只升一级并保留另一张卡的进度。
-    await ev('document.querySelector("#ust-tab-album").click();upgradeFails=true');
+    // 有用量但还没有正式卡面时，门槛达成也不能升级。
+    await ev('document.querySelector("#ust-tab-album").click()');
+    await until(`Boolean(document.querySelector('[aria-label="muse 收藏卡"] .ust-card-progress'))`, 'unfinished artwork family card');
+    const museState = await ev(`(()=>{const card=document.querySelector('[aria-label="muse 收藏卡"]');const button=card.querySelector('.ust-card-action-row button');return {ready:card.classList.contains('is-ready'),disabled:button.disabled,label:button.textContent.trim(),status:card.querySelector('.ust-card-readiness').textContent}})()`);
+    assert.deepEqual(museState, { ready: false, disabled: true, label: '暂不可升级', status: '卡面待制作' });
+    await ev(`document.querySelector('[aria-label="muse 收藏卡"] .ust-card-action-row button').click()`);
+    assert.equal(await ev('fixture.cards.revision'), 0, 'blocked placeholder never writes a tier');
+    assert.equal(await ev('Boolean(document.querySelector(".ust-flight"))'), false, 'blocked placeholder never starts a flight');
+    const albumScroll = await ev('document.querySelector(".ust-page").scrollTop');
+    await ev(`document.querySelector('[aria-label="muse 收藏卡"]').scrollIntoView({block:'start'})`);
+    await fit('unfinished artwork family card'); await capture('unfinished-card-muse-320');
+    await ev(`document.querySelector('.ust-page').scrollTop=${albumScroll}`);
+    // 错误不吞掉已制作卡面的升级入口；成功只升一级并保留另一张卡的进度。
+    await ev('window.staleCards=structuredClone(fixture.cards);upgradeFails=true');
     await until('Boolean(document.querySelector(".ust-card-progress .ust-btn--primary"))', 'album upgrade control');
     await ev('document.querySelector(".ust-card-growth summary").click()');
     await until('Boolean(document.querySelector(".ust-card-growth[open]"))', 'reveal optional card progress');
@@ -238,7 +275,13 @@ const root = path.join(__dirname, '..');
     await until('Boolean(document.querySelector(".ust-flight")) && getComputedStyle(document.querySelector(".ust-album-item.is-flying .ust-card-display")).visibility === "hidden"', 'upgrade flight lifts the card out of the grid');
     await until('!document.querySelector(".ust-flight") && document.querySelector(".card-size")?.dataset.displayTier === "SSR" && document.querySelector(".ust-card-runtime")?.dataset.reflect === "ready"', 'manual upgrade to SSR');
     assert.equal(await ev('fixture.cards.cards[1].tier'), 'R');
-    await ev('document.querySelector(".ust-card-progress .ust-btn--primary").click()');
+    // 升级后的旧 revision 汇总不能把 SSR 回退成 SR。
+    const summaryReads = await ev('summaryReads');
+    await ev('summaryCards=staleCards;document.querySelector(".ust-footer button").click()');
+    await until(`summaryReads>${summaryReads}&&!document.querySelector('.ust-footer button').disabled`, 'stale card summary refresh completes');
+    assert.equal(await ev('document.querySelector(".ust-card-runtime .card-size").dataset.displayTier'), 'SSR', 'older summary revision cannot roll back a completed upgrade');
+    assert.ok((await ev('document.querySelector(".ust-card-progress .ust-btn--primary").textContent')).includes('升级至 UR'));
+    await ev('summaryCards=null;document.querySelector(".ust-card-progress .ust-btn--primary").click()');
     await until('Boolean(document.querySelector(".ust-flight"))', 'UR flight starts');
     await ev('document.querySelector(".ust-flight").click()'); // 点击跳过
     await until('!document.querySelector(".ust-flight") && document.querySelector(".card-size")?.dataset.displayTier === "UR" && document.querySelector(".ust-card-runtime")?.dataset.reflect === "ready"', 'manual upgrade to UR');

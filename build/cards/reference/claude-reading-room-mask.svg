@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 476" fill="none" stroke="#fff" aria-hidden="true">
+    <g class="reading-window"><path d="M37 346V155a133 133 0 0 1 266 0v191M43 344V155a127 127 0 0 1 254 0v189M51 342V155a119 119 0 0 1 238 0v187"/>
+    <path d="M51 155h238M58 148h224M170 36v119M170 155l-84-84m84 84 84-84m-84 84-109-46m109 46 109-46m-109 46-45-110m45 110 45-110"/>
+    <path d="M57 159v180m6-180v179m214-179v179m6-179v180M33 340h38m198 0h38"/></g>
+    <g class="reading-shelves"><path d="M20 224h57m-57 3h57m-57 49h57m-57 3h57m186-55h57m-57 3h57m-57 49h57m-57 3h57"/>
+    <path d="M23 222v-31h5v31m3 0v-39h6v39m4 0-4-31 4-1 5 32m3 0v-43h7v43m3 0v-34h5v34m5 0v-26h5v26M23 274v-34h7v34m4 0v-42h5v42m4 0v-30h6v30m5 0-3-37 6-1 4 37m5 1v-40h5v40"/>
+    <path d="M266 222v-34h6v34m3 0v-42h7v42m6 0-4-30 5-1 5 31m4 0v-39h6v39m4 0v-31h6v31m-49 52v-41h6v41m4 0v-35h5v35m5 0v-43h7v43m7 0-5-30 5-1 6 31m4 0v-37h5v37"/></g>
+    <path class="reading-sill" d="M264 155h54m-54 2h54"/>
+  </svg>
