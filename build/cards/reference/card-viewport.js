@@ -84,15 +84,19 @@
       let edgeOn=false;
       const points=boundary.map(({x,y})=>{
         const screen=matrix.transformPoint(new DOMPoint((x-170)*rimScale,(y-238)*rimScale,rimZ));
+        if(!Number.isFinite(screen.w)||Math.abs(screen.w)<1e-8){edgeOn=true;return '0% 0%';}
         const sx=screen.x/screen.w,sy=screen.y/screen.w;
+        if(!Number.isFinite(sx)||!Number.isFinite(sy)){edgeOn=true;return '0% 0%';}
         const a=matrix.m11-sx*matrix.m14,b=matrix.m21-sx*matrix.m24;
         const c=sx*(matrix.m34*z+matrix.m44)-(matrix.m31*z+matrix.m41);
         const d=matrix.m12-sy*matrix.m14,e=matrix.m22-sy*matrix.m24;
         const f=sy*(matrix.m34*z+matrix.m44)-(matrix.m32*z+matrix.m42);
         const det=a*e-b*d;
-        if(Math.abs(det)<.00001){edgeOn=true;return '0% 0%';}
+        if(!Number.isFinite(det)||Math.abs(det)<.00001){edgeOn=true;return '0% 0%';}
         const localX=(c*e-b*f)/det+170,localY=(a*f-c*d)/det+238;
+        if(!Number.isFinite(localX)||!Number.isFinite(localY)){edgeOn=true;return '0% 0%';}
         const artX=170+(localX-170)/geometry.scaleX,artY=238+(localY-238)/geometry.scaleY;
+        if(!Number.isFinite(artX)||!Number.isFinite(artY)){edgeOn=true;return '0% 0%';}
         return `${((artX-left)/width*100).toFixed(4)}% ${((artY-top)/height*100).toFixed(4)}%`;
       });
       const clip=`polygon(${points.join(',')})`;

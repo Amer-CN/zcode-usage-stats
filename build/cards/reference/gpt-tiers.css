@@ -163,6 +163,7 @@
 }
 .original-scale-study[data-model="gpt"]:is([data-display-tier="N"], [data-display-tier="R"], [data-display-tier="SR"], [data-display-tier="SSR"]) .archive-reading > strong {
   color: var(--dragon-readout);
+  text-shadow: none;
 }
 .original-scale-study[data-model="gpt"]:is([data-display-tier="N"], [data-display-tier="R"], [data-display-tier="SR"], [data-display-tier="SSR"]) :is(.archive-reading-label, .archive-unit, .archive-foot, .archive-foot > span) {
   color: #211b2d;

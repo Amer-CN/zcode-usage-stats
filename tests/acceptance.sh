@@ -56,9 +56,14 @@ node tests/token-format.cjs >/dev/null 2>&1; chk $? "紧凑 Token 格式与显�
 echo "=== 10. 模型卡册 ==="
 node tests/cards-model-sync.cjs >/dev/null 2>&1; chk $? "GPT 与新版 Claude 接入 / 原图 / 材质顺序 / 素材路由"
 node tests/claude-five-tier.cjs >/dev/null 2>&1; chk $? "Claude 五级定稿 / B 构图 / 素材校验 / 低级留框与 UR 羽化"
+node tests/card-viewport-core.cjs >/dev/null 2>&1; chk $? "卡面投影拒绝无效齐次坐标并保留有效裁切"
 node tests/tier-core.cjs >/dev/null 2>&1; chk $? "等级门槛 adaptive-v1（归并 / B·d·e / 逐级手动 / 只升不降）"
 node tests/cards-host.cjs >/dev/null 2>&1; chk $? "宿主升级接口 / 并发 / 重启持久化 / 素材白名单 / 信任栅栏"
 node tests/cards-ui.cjs >/dev/null 2>&1; chk $? "卡册页签 / 待制作卡面禁止升级 / 空态 / 旧宿主"
+node tests/model-mapping-core.cjs >/dev/null 2>&1; chk $? "匿名模型按精确 ID 独立 / 手动归属 / 卡级迁移"
+node tests/model-mapping-host.cjs >/dev/null 2>&1; chk $? "模型归属接口 / 校验 / 持久化 / 撤销 / 信任栅栏"
+node tests/atomic-write.cjs >/dev/null 2>&1; chk $? "状态文件 rename 失败不覆盖旧副本"
+node tests/model-mapping-ui.cjs >/dev/null 2>&1; chk $? "卡册手动选择 / 无推断 / 搜索 / 保存撤销 / 失败重试"
 if [ -n "$SKIP_BROWSER" ]; then echo "  SKIP 卡面浏览器验证（SKIP_BROWSER）"; else
 node tests/cards-browser.cjs >/dev/null 2>&1; chk $? "卡面五级 / 320–1280 / 取出与 Escape / 样式隔离 / 卸载释放（Chromium）"; fi
 
@@ -67,6 +72,7 @@ node tests/frontend-ui.cjs >/dev/null 2>&1; chk $? "右上角维度切换 / 真�
 if [ -n "$REACT_DIR" ] || [ -n "$CARD_REACT_DIR" ]; then
   node tests/frontend-browser.cjs >/dev/null 2>&1; chk $? "统计与卡册 320–1280 明暗 / 键盘 / 数据表 / 下钻 / 升级 / 空态"
   node tests/upgrade-sweep-browser.cjs >/dev/null 2>&1; chk $? "升级扫光实际边界 / 像素裁切 / UR 双遍 / 回位 / 重播 / 减少动态"
+  node tests/model-mapping-browser.cjs >/dev/null 2>&1; chk $? "人工模型归属 / 键盘 / 保存重载 / 撤销 / 明暗与 320–1280"
 else
   echo "  SKIP 前端真实 React 验收（设置 REACT_DIR 或 CARD_REACT_DIR 启用）"
 fi

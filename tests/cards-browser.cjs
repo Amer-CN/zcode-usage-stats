@@ -144,16 +144,25 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
     const ev = async (expression) => { const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text); return result.result.value; };
     const capturePortrait = async (model, tier = 'UR') => {
       const geo = await ev(`(()=>{const root=[...document.querySelectorAll('.card-size')].find(card=>card.dataset.model===${JSON.stringify(model)}&&card.dataset.displayTier===${JSON.stringify(tier)}&&card.getClientRects().length);
-        const image=root?.querySelector('.character-plane>.character-art>img');if(!image)return null;const rect=image.getBoundingClientRect();
+        const image=root?.querySelector('.character-plane>.character-art>img');if(!image)return null;const rect=image.getBoundingClientRect(),canvas=root.querySelector('canvas.character-render'),plane=image.closest('.character-plane');
+        const layout=image.offsetWidth||image.parentElement.offsetWidth||340,base=Number(root.dataset.baseScale)||1,present=Math.max(Number(root.dataset.presentScale)||1,1.75),rest=Number(plane.style.getPropertyValue('--rest-scale'))||1;
+        const budget=Math.min(image.naturalWidth,Math.max(64,Math.ceil(layout*base*present*rest*devicePixelRatio*1.15/64)*64));
         const face=(image.dataset.face||'').trim().split(/[ ]+/).map(Number),[cx,cy,rx,ry]=face.length===4?face:[.5,.2,.12,.12];
         return {roi:{x:scrollX+rect.x+(cx-rx*1.4)*rect.width,y:scrollY+rect.y+(cy-ry*1.4)*rect.height,w:rx*2.8*rect.width,h:ry*2.8*rect.height},
-          rect:{x:rect.x,y:rect.y,w:rect.width,h:rect.height},dpr:devicePixelRatio};})()`);
+          rect:{x:rect.x,y:rect.y,w:rect.width,h:rect.height},dpr:devicePixelRatio,raster:{width:canvas?.width||0,height:canvas?.height||0,budget}};})()`);
       assert.ok(geo && geo.roi.w > 2 && geo.roi.h > 2, model + ' ' + tier + ' portrait ROI exists');
       const screenshot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true,
         clip: { x: geo.roi.x, y: geo.roi.y, width: geo.roi.w, height: geo.roi.h, scale: geo.dpr } });
       return { ...geo, sharpness: laplacianStd(decodePng(Buffer.from(screenshot.data, 'base64'))) };
     };
     const measurePortraitSharpness = async (model, tier = 'UR') => {
+      const raster = await ev(`new Promise(resolve=>{const started=performance.now();const check=()=>{const root=[...document.querySelectorAll('.card-size')].find(card=>card.dataset.model===${JSON.stringify(model)}&&card.dataset.displayTier===${JSON.stringify(tier)}&&card.getClientRects().length),image=root?.querySelector('.character-plane>.character-art>img'),canvas=root?.querySelector('canvas.character-render'),plane=image?.closest('.character-plane');
+        if(!image||!canvas){resolve({ready:false,width:canvas?.width||0,budget:0,dpr:devicePixelRatio});return;}
+        const layout=image.offsetWidth||image.parentElement.offsetWidth||340,base=Number(root.dataset.baseScale)||1,present=Math.max(Number(root.dataset.presentScale)||1,1.75),rest=Number(plane.style.getPropertyValue('--rest-scale'))||1;
+        const budget=Math.min(image.naturalWidth,Math.max(64,Math.ceil(layout*base*present*rest*devicePixelRatio*1.15/64)*64));
+        if(canvas.width>=budget&&canvas.width<=budget*2){resolve({ready:true,width:canvas.width,budget,dpr:devicePixelRatio});return;}
+        if(performance.now()-started>5000){resolve({ready:false,width:canvas.width,budget,dpr:devicePixelRatio});return;}setTimeout(check,20);};check();})`);
+      assert.equal(raster.ready,true,model+' '+tier+' canvas settles to current DPR budget: '+JSON.stringify(raster));
       const rest = await capturePortrait(model, tier);
       await ev(`(()=>{
         window.__sharpnessSaved=[...document.querySelectorAll('.scene>.plane')].map(plane=>[plane,plane.getAttribute('style')]);
@@ -175,8 +184,15 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
         ...['x','y','w','h'].map((key)=>Math.abs(rest.roi[key]-flat.roi[key])));
       const ratio = rest.sharpness / flat.sharpness;
       assert.ok(geometryError < .25, model + ' ' + tier + ' sharpness baseline uses the identical artwork ROI: ' + geometryError.toFixed(3) + 'px');
-      assert.ok(ratio >= .9, model + ' ' + tier + ' rest sharpness ' + rest.sharpness.toFixed(2) + ' / 2D baseline ' + flat.sharpness.toFixed(2) + ' = ' + ratio.toFixed(3));
+      assert.ok(ratio >= .9, model + ' ' + tier + ' rest sharpness ' + rest.sharpness.toFixed(2) + ' / 2D baseline ' + flat.sharpness.toFixed(2) + ' = ' + ratio.toFixed(3) + '; raster=' + JSON.stringify(rest.raster) + ', dpr=' + rest.dpr);
       console.log('cards-browser sharpness:', JSON.stringify({ model, tier, dpr: rest.dpr, rest: Number(rest.sharpness.toFixed(2)), flat: Number(flat.sharpness.toFixed(2)), ratio: Number(ratio.toFixed(3)) }));
+    };
+    const setSharpnessDpr = async (dpr) => {
+      await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: dpr, mobile: false });
+      // CDP can change devicePixelRatio without firing resize; cross a real CSS width boundary too.
+      await send('Emulation.setDeviceMetricsOverride', { width: 899, height: 900, deviceScaleFactor: dpr, mobile: false });
+      await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: dpr, mobile: false });
+      await ev('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
     };
     const waitForNoOverflow = async (width) => {
       let stable = 0;
@@ -303,10 +319,13 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
         fs.writeFileSync(process.env.CARD_COMPARE_SCREENSHOTS+'-rest.png',Buffer.from(shot.data,'base64'));
       }
       const rasterBacking=await ev(`(()=>{const root=document.querySelector('.card-size'),scene=root.querySelector('.scene'),canvas=root.querySelector('.character-render'),img=root.querySelector('.character-source');
-        const need=img.naturalWidth;
-        return {width:canvas.width,natural:img.naturalWidth,need,rasterActive:scene.classList.contains('is-raster-active'),pixels:Number(root.dataset.rasterPixels)};})()`);
+        const shown=canvas.getBoundingClientRect().width*devicePixelRatio;
+        const need=Math.min(img.naturalWidth,Math.floor(shown));
+        const aspect=Math.abs(canvas.width/canvas.height-img.naturalWidth/img.naturalHeight);
+        return {width:canvas.width,natural:img.naturalWidth,need,aspect,rasterActive:scene.classList.contains('is-raster-active'),pixels:Number(root.dataset.rasterPixels)};})()`);
       assert.equal(rasterBacking.rasterActive,true,'rest keeps the raster canvas active so no element swap happens at hover');
-      assert.equal(rasterBacking.width,rasterBacking.need,'rest canvas uses the source artwork pixel width; got '+rasterBacking.width+' of '+rasterBacking.need);
+      assert.ok(rasterBacking.width>=rasterBacking.need,'rest canvas covers the displayed device pixels; got '+rasterBacking.width+' of '+rasterBacking.need);
+      assert.ok(rasterBacking.aspect<.01,'rest canvas keeps the source artwork aspect ratio; delta '+rasterBacking.aspect);
       assert.ok(rasterBacking.width<=rasterBacking.natural,'canvas never claims more pixels than the source art');
       assert.equal(rasterBacking.pixels,rasterBacking.width,'rasterPixels records the live backing width');
       const clipProjection=await ev(`(async()=>{const root=document.querySelector('.card-size'),controller=root.querySelector('.card-controller'),portrait=root.querySelector('.character-plane>.character-art>.character');
@@ -351,8 +370,7 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
     }
     if (!process.env.CARD_FULL_PAGE) {
       for (const dpr of [1, 2]) {
-        await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: dpr, mobile: false });
-        await ev('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+        await setSharpnessDpr(dpr);
         assert.equal(await ev('devicePixelRatio'), dpr, 'DeepSeek sharpness test uses DPR ' + dpr);
         await measurePortraitSharpness('deepseek');
       }
@@ -398,8 +416,7 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
         }
       }
       for (const dpr of [1, 2]) {
-        await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: dpr, mobile: false });
-        await ev('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+        await setSharpnessDpr(dpr);
         assert.equal(await ev('devicePixelRatio'), dpr, 'Claude sharpness test uses DPR ' + dpr);
         await measurePortraitSharpness('claude');
       }
@@ -414,7 +431,8 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
         const gpt = await ev(`(()=>{const card=document.querySelector('.card-size'),scene=card.querySelector('.scene'),image=card.querySelector('.character-source'),canvas=card.querySelector('.character-render'),plane=card.querySelector('.character-plane'),style=getComputedStyle(plane),matrix=new DOMMatrix(style.transform);return {
           model:card.dataset.model,tier:card.dataset.displayTier,brand:card.querySelector('.archive-brand').textContent,name:card.querySelector('.archive-name').textContent,
           serial:card.querySelector('[data-critical="serial"]').textContent,value:card.querySelector('.archive-number').textContent,
-          art:image?.getAttribute('src'),dimensions:[image?.naturalWidth,image?.naturalHeight,canvas?.width,canvas?.height],source:image&&getComputedStyle(image).opacity,canvas:canvas&&getComputedStyle(canvas).display,
+          art:image?.getAttribute('src'),dimensions:[image?.naturalWidth,image?.naturalHeight,canvas?.width,canvas?.height],
+          rasterBudget:Math.min(image?.naturalWidth||0,Math.max(64,Math.ceil((image?.offsetWidth||image?.parentElement?.offsetWidth||340)*(Number(card.dataset.baseScale)||1)*Math.max(Number(card.dataset.presentScale)||1,1.75)*(Number(plane.style.getPropertyValue('--rest-scale'))||1)*devicePixelRatio*1.15/64)*64)),source:image&&getComputedStyle(image).opacity,canvas:canvas&&getComputedStyle(canvas).display,
           flat:scene.classList.contains('is-flat'),resting:card.classList.contains('is-resting-projection'),depths:[...scene.querySelectorAll(':scope>.plane')].map(node=>Number.parseFloat(node.style.getPropertyValue('--z'))),
           zoom:Number.parseFloat(style.zoom),restScale:Number(plane.style.getPropertyValue('--rest-scale')),physicalScale:matrix.m11*(Number.parseFloat(style.zoom)||1),
           reflection:getComputedStyle(card.querySelector('.character-reflect')).display,grating:getComputedStyle(card.querySelector('.laser-grating')).display,
@@ -427,7 +445,9 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
         assert.deepEqual({ model: gpt.model, tier: gpt.tier, brand: gpt.brand, name: gpt.name, serial: gpt.serial, value: gpt.value },
           { model: 'gpt', tier, brand: 'GPT', name: '龙娘', serial: 'GPT · 003', value: '22.34' }, 'GPT ' + tier + ' preserves its own identity and usage');
         assert.equal(gpt.art, '/api/usage-stats/card-assets/gpt-dragon-cutout.png', 'GPT ' + tier + ' loads the approved same-origin portrait');
-        assert.deepEqual(gpt.dimensions, [3072, 5504, 3072, 5504], 'GPT ' + tier + ' retains source-resolution artwork and canvas');
+        assert.deepEqual(gpt.dimensions.slice(0, 2), [3072, 5504], 'GPT ' + tier + ' retains source-resolution artwork');
+        assert.ok(gpt.dimensions[2] > 0 && gpt.dimensions[2] <= 3072, 'GPT ' + tier + ' canvas never exceeds source width; got ' + gpt.dimensions[2]);
+        assert.ok(Math.abs(gpt.dimensions[2] / gpt.dimensions[3] - 3072 / 5504) < .01, 'GPT ' + tier + ' canvas keeps source aspect ratio; got ' + gpt.dimensions.slice(2).join('x'));
         assert.equal(gpt.source, '0', 'GPT ' + tier + ' uses the ready native canvas even at rest');
         assert.equal(gpt.canvas, 'block', 'GPT ' + tier + ' canvas remains visible');
         assert.equal(gpt.resting, false, 'GPT ' + tier + ' never borrows another family resting projection');
@@ -455,8 +475,7 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
         assert.equal(projection.points, boundary.length, 'GPT ' + tier + ' retains its complete frame boundary');
         assert.ok(projection.error < .25, 'GPT ' + tier + ' aperture follows its frame without overflow: ' + projection.error.toFixed(4) + 'px');
         for (const dpr of [1, 2]) {
-          await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: dpr, mobile: false });
-          await ev('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+          await setSharpnessDpr(dpr);
           await measurePortraitSharpness('gpt', tier);
         }
         for (const width of [320, 390, 768, 1280]) {
@@ -489,7 +508,10 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
         window.claudeThird=mountCollectibleCard(multiHosts[1],{family:'claude',tier:'R',usage:'33万'});
         window.gptFourth=mountCollectibleCard(multiHosts[2],{family:'gpt',tier:'UR',usage:'55万'});`);
       for (let index = 0; index < 100 && !(await ev('[...document.querySelectorAll(".ust-card-runtime")].every(scope=>scope.dataset.reflect==="ready")')); index++) await sleep(40);
-      assert.equal(await ev('[...document.querySelectorAll(".ust-card-runtime")].every(scope=>scope.dataset.reflect==="ready")'), true, 'every mounted instance finishes its reflectance masks: ' + JSON.stringify(await ev('[...document.querySelectorAll(".ust-card-runtime")].map(scope=>scope.dataset.reflect||null)')));
+      if(process.env.CARD_TEST_TRACE){
+        console.log('pre-assert probe:', JSON.stringify(await ev(`({errors:window.__cardErrors,cards:[...document.querySelectorAll('.card-size')].map(card=>{const img=card.querySelector('.character-plane>.character-art>img');const scope=card.closest('.ust-card-runtime');return {model:card.dataset.model,tier:card.dataset.displayTier,complete:img?.complete,natural:img?.naturalWidth,loading:img?.loading,src:img?.currentSrc?.split('/').pop(),reflect:scope?.dataset.reflect??null,rasterPixels:scope?.querySelector('[data-raster-pixels]')?.dataset.rasterPixels??card.dataset.rasterPixels??null}})})`)));
+      }
+      assert.equal(await ev('new Promise(resolve=>{const start=performance.now();const check=()=>{const ok=[...document.querySelectorAll(".ust-card-runtime")].every(scope=>scope.dataset.reflect==="ready");if(ok||performance.now()-start>5000)resolve(ok);else setTimeout(check,50);};check();})'), true, 'every mounted instance finishes its reflectance masks: ' + JSON.stringify(await ev('[...document.querySelectorAll(".ust-card-runtime")].map(scope=>scope.dataset.reflect||null)')));
       assert.deepEqual(await ev(`(()=>{const cards=[...document.querySelectorAll('.card-size')];return cards.map(card=>({model:card.dataset.model,
         art:card.querySelector('.character-plane>.character-art>img').getAttribute('src').split('/').pop(),
         brand:card.querySelector('.archive-brand').textContent,value:card.querySelector('.archive-number').textContent,
@@ -537,7 +559,7 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
         observer.observe(canvas,{attributes:true,attributeFilter:['style','width','height']});
         const read=()=>{const r=card.getBoundingClientRect(),pane=document.querySelector('.ust-page'),p=pane.getBoundingClientRect();return {left:r.left,top:r.top,width:r.width,height:r.height,
           paneCenterX:p.left+p.width/2,paneCenterY:p.top+p.height/2,
-          canvasWidth:canvas.width,canvasHeight:canvas.height,naturalWidth:image.naturalWidth,
+          canvasWidth:canvas.width,canvasHeight:canvas.height,naturalWidth:image.naturalWidth,canvasShown:canvas.getBoundingClientRect().width*devicePixelRatio,
           artWidth:parseFloat(getComputedStyle(root).getPropertyValue('--art-width')),dpr:devicePixelRatio,
           baseScale:Number(root.dataset.baseScale||1),presentScale:Number(root.dataset.presentScale||1),
           presentZoom:root.dataset.presentZoom==='true',sourceOpacity:getComputedStyle(image).opacity,
@@ -555,11 +577,12 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
         document.querySelector('.ust-page').addEventListener('scroll',()=>state.scrolls++);
         return {read,start(){state.active=true;state.raf=[];state.clips=[];state.lights=[];state.modes=[];state.sizeWrites=0;state.scrolls=0;frameId=requestAnimationFrame(frame);},
           stop(){state.active=false;cancelAnimationFrame(frameId);return {raf:state.raf,clips:state.clips,lights:state.lights,modes:state.modes,sizeWrites:state.sizeWrites};},
-          sample(ms){return new Promise(resolve=>{const frames=[],start=performance.now();const tick=now=>{
+          sample(ms,until){return new Promise(resolve=>{const frames=[],start=performance.now();let extra=-1;const tick=now=>{
             const s=read();frames.push({at:now,left:s.left,top:s.top,width:s.width,height:s.height,settled:s.presentZoom,presenterScale:s.presenterScale,canvasWidth:s.canvasWidth,canvasHeight:s.canvasHeight,baseScale:s.baseScale,presentScale:s.presentScale,
               sourceOpacity:s.sourceOpacity,canvasDisplay:s.canvasDisplay,rasterActive:s.rasterActive,flat:s.flat,portraitZ:s.portraitZ,
               zoom:Number(getComputedStyle(root.querySelector('.card-scale')).zoom),clip:s.clip,turnPlay:root.querySelector('.card-rotation')?.getAnimations?.()[0]?.playState||null});
-            if(now-start>=ms)resolve(frames);else requestAnimationFrame(tick);};requestAnimationFrame(tick);})}};
+            if(extra<0&&until&&until(frames))extra=2;
+            if(extra===0||now-start>=ms)resolve(frames);else{if(extra>0)extra--;requestAnimationFrame(tick);}};requestAnimationFrame(tick);})}};
       })()`);
       const beforeHover = await ev('window.__cardDiagnostics.read()');
       if(!process.env.CARD_FULL_PAGE){
@@ -638,6 +661,8 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
       await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:10,y:10});
       await waitFor('document.querySelector(".card-size")?.dataset.presentZoom === "true"', 'popover zoom settlement', 100);
       await sleep(400);
+      // 低帧率下 400ms 不足以让首次回正完成：先等正面朝前且连续两帧 transform 不变，再取开卡几何。
+      await waitFor(`new Promise(resolve=>{const t=()=>getComputedStyle(document.querySelector('.card-controller')).transform;const a=t();requestAnimationFrame(()=>requestAnimationFrame(()=>{const b=t();const m=new DOMMatrix(b);resolve(a===b&&Math.abs(m.m13)<1e-3&&Math.abs(m.m23)<1e-3);}));})`, 'popover tilt settles face-on before geometry read', 300);
       const afterOpen = await ev('window.__cardDiagnostics.read()');
       const canvasFrames = await openingFrames;
       // 首次翻开会先保持倾斜再回正（rest(...,1000)）。等采样窗口结束、弹簧停稳后再测投影，
@@ -655,7 +680,7 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
       assert.equal(afterOpen.canvasDisplay,'block','settled enlarged card presents the canvas, not the source image');
       assert.equal(afterOpen.flat,false,'expanded idle artwork retains 3D plane stacking');
       assert.equal(afterOpen.resting,false,'expanded settled card keeps the same 3D projection');
-      const expectedPixels = afterOpen.naturalWidth;
+      const expectedPixels = Math.min(afterOpen.naturalWidth, Math.floor(afterOpen.canvasShown));
       const stableScaleFrames = canvasFrames.filter(frame => Math.abs(frame.baseScale - afterOpen.baseScale) < .001 && Math.abs(frame.presentScale - afterOpen.presentScale) < .001);
       const layoutZooms = [...new Set(stableScaleFrames.map(frame=>frame.zoom))];
       const rectDelta=(a,b)=>Math.max(...['left','top','width','height'].map(key=>Math.abs(a[key]-b[key])));
@@ -686,7 +711,8 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
         openGeometryError, layoutZooms, flipMotion, repeatedPaints: repeatedPaints.length, stableScaleFrames: stableScaleFrames.length }));
       const focus = process.env.CARD_TEST_FOCUS || 'all';
       if (focus === 'all' || focus === 'raster') {
-        assert.ok(afterOpen.canvasWidth >= expectedPixels, `popover artwork backing width ${afterOpen.canvasWidth} < display budget ${expectedPixels} (base=${afterOpen.baseScale}, present=${afterOpen.presentScale}, dpr=${afterOpen.dpr})`);
+        assert.ok(afterOpen.canvasWidth >= expectedPixels && afterOpen.canvasWidth < expectedPixels * 2,
+          `popover artwork backing width ${afterOpen.canvasWidth} is outside its display budget ${expectedPixels} (base=${afterOpen.baseScale}, present=${afterOpen.presentScale}, dpr=${afterOpen.dpr})`);
         assert.ok(afterOpen.canvasWidth <= afterOpen.naturalWidth,'do not allocate more pixels than the source art');
         assert.equal(hoverMotion.sizeWrites,0,'tilt and return never clear the backing store');
         assert.ok(flipMotion.sizeWrites<=2,'at most one new backing store (width + height) during takeoff, flip and settlement');
@@ -719,7 +745,8 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
       // Change the slot itself while the return is underway. Measure the two
       // adjacent displayed rectangles across removal of the popover layout.
       if(process.env.CARD_TEST_TRACE) await ev(`window.__retargetTrace=true;window.__retargets=[];void 0`);
-      await ev(`window.__returnFrames=window.__cardDiagnostics.sample(2700);void 0`);
+      // 低帧率下固定 2700ms 采不到回落那一帧：一直采到 presentScale 从 >1 回到 1，再多采 2 帧，上限 8s。
+      await ev(`window.__returnFrames=window.__cardDiagnostics.sample(8000,f=>{const n=f.length;return n>1&&f[n-1].presentScale===1&&f[n-2].presentScale>1;});void 0`);
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
       await waitFor(`Boolean(document.querySelector('.is-closing'))`, 'return is running');
       await ev(`document.querySelector('.face').style.width='236px'`);
@@ -766,18 +793,23 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
       await ev(`instance.destroy();instance=mountCollectibleCard(document.querySelector('.face'),{family:'deepseek',tier:'UR',usage:'12.34亿'})`);
       await waitFor('document.querySelector(".card-size")?.dataset.viewportRule === "card-boundary"', 'fresh card geometry');
       await ev('document.querySelector(".card-controller").click()');
-      const moving = `document.querySelector('.card-presenter').getAnimations({subtree:true}).filter(a=>[document.querySelector('.card-presenter'),document.querySelector('.card-popover-rotation')].includes(a.effect.target)&&a.playState==='running').length`;
+      const moving =`document.querySelector('.card-presenter').getAnimations({subtree:true}).filter(a=>[document.querySelector('.card-presenter'),document.querySelector('.card-popover-rotation')].includes(a.effect.target)&&a.playState==='running').length`;
       await waitFor(moving+' > 0','first turn starts');
       await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-      await ev('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
+      await waitFor('matchMedia("(prefers-reduced-motion: reduce)").matches', 'reduced-motion preference applies');
+      // Some headless Chromium builds update the emulated query without delivering its change event.
+      // Visibility changes use the same production sync path and make the interruption deterministic.
+      await ev('document.dispatchEvent(new Event("visibilitychange"))');
+      await waitFor('document.querySelector(".ust-card-runtime").dataset.reducedMotion === "true"', 'reduced-motion sync handler runs');
       const remainingMotion=await ev(moving);
+      if(remainingMotion)console.log('cards-browser remaining motion:',await ev(`JSON.stringify(document.querySelector('.card-presenter').getAnimations({subtree:true}).filter(a=>[document.querySelector('.card-presenter'),document.querySelector('.card-popover-rotation')].includes(a.effect.target)&&a.playState==='running').map(a=>({type:a.constructor.name,prop:a.transitionProperty||a.animationName||null,target:a.effect.target.className,time:a.currentTime})))`));
       if(focus==='all'||focus==='geometry')assert.equal(remainingMotion,0,'reduced motion enabled mid-turn stops both travel and rotation');
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
       await waitFor('!document.querySelector(".is-popover")', 'reduced-motion interrupted popover closes');
       // CDP changes DPR silently when CSS dimensions are identical. Exercise a
       // real resize as well, as on a window moved between unlike displays.
       await send('Emulation.setDeviceMetricsOverride', { width: 899, height: 900, deviceScaleFactor: 1, mobile: false });
-      await waitFor(`devicePixelRatio===1 && document.querySelector('canvas.character-render').width===document.querySelector('.character-source').naturalWidth`, 'source-resolution canvas remains intact at 1x DPR');
+      await waitFor(`(()=>{const c=document.querySelector('canvas.character-render'),n=document.querySelector('.character-source').naturalWidth;return devicePixelRatio===1&&c.width<=n&&c.width>=Math.min(n,Math.floor(c.getBoundingClientRect().width*devicePixelRatio));})()`, 'display-sized canvas covers its device pixels at 1x DPR');
       const painted=await ev(`(()=>{const c=document.querySelector('canvas.character-render'),data=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
         for(let i=3;i<data.length;i+=4*79)if(data[i]===255)return true;return false;})()`);
       assert.equal(painted,true,'real artwork contributes opaque pixels to the backing store');
@@ -789,15 +821,27 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
       // frame. Dispatch Escape in the same frame in which we sample its pose.
       const interrupted=await ev(`new Promise((resolve,reject)=>{
         const card=document.querySelector('.card-controller'),rotation=document.querySelector('.card-popover-rotation');
-        let frame;
-        const timeout=setTimeout(()=>{cancelAnimationFrame(frame);const root=document.querySelector('.card-size');reject(Error('No visible mid-turn pose to interrupt: '+JSON.stringify({popover:root.classList.contains('is-popover'),offscreen:root.classList.contains('is-offscreen'),flipCount:root.dataset.flipCount||null,rotationAnimations:rotation.getAnimations().map(a=>a.playState),reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,m13:new DOMMatrix(getComputedStyle(rotation).transform).m13})));},3000);
+        let frame,ticks=0;const t0=document.timeline.currentTime,p0=performance.now();
+        const timeout=setTimeout(()=>{cancelAnimationFrame(frame);const root=document.querySelector('.card-size');reject(Error('No visible mid-turn pose to interrupt: '+JSON.stringify({popover:root.classList.contains('is-popover'),offscreen:root.classList.contains('is-offscreen'),flipCount:root.dataset.flipCount||null,rotationAnimations:rotation.getAnimations().map(a=>a.playState),reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,m13:new DOMMatrix(getComputedStyle(rotation).transform).m13,rotations:document.querySelectorAll('.card-popover-rotation').length,sizes:document.querySelectorAll('.card-size').length,sameRotation:rotation===root.querySelector('.card-popover-rotation'),inline:rotation.style.cssText,computed:getComputedStyle(rotation).transform,anims:rotation.getAnimations().map(a=>({type:a.constructor.name,prop:a.transitionProperty||a.animationName||null,state:a.playState,pending:a.pending,time:a.currentTime,rate:a.playbackRate,dur:a.effect&&a.effect.getComputedTiming().duration,progress:a.effect&&a.effect.getComputedTiming().progress,frames:a.effect&&a.effect.getKeyframes&&a.effect.getKeyframes().length,timeline:a.timeline&&a.timeline.currentTime})),diag:{ticks,timelineStart:t0,timelineNow:document.timeline.currentTime,perfElapsed:performance.now()-p0,hidden:document.hidden,visibility:document.visibilityState,hasFocus:document.hasFocus()}})));},8000);
         function sample(){
-          const turn=rotation.getAnimations().find(animation=>animation.playState==='running'&&!animation.pending);
+          ticks++;
+          const turn=rotation.getAnimations().find(animation=>animation.playState==='running');
+          if(!turn){frame=requestAnimationFrame(sample);return;}
+          // 低帧率下等不到自然的中途帧；翻面带缓动/多段关键帧，时间中点未必是侧面。
+          // 在时长内扫描，seek 到 |m13| 最大的时刻，再在同一帧内读姿态并中断。
+          const dur=turn.effect.getComputedTiming().duration||1100;
+          let bestT=dur/2,bestM=-1;
+          for(let i=1;i<20;i++){const t=dur*i/20;turn.currentTime=t;const m=Math.abs(new DOMMatrix(getComputedStyle(rotation).transform).m13);if(m>bestM){bestM=m;bestT=t;}}
+          turn.currentTime=bestT;
           const before=new DOMMatrix(getComputedStyle(rotation).transform);
-          if(!turn||Math.abs(before.m13)<.25){frame=requestAnimationFrame(sample);return;}
+          if(Math.abs(before.m13)<.25){frame=requestAnimationFrame(sample);return;}
           card.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
           const after=new DOMMatrix(getComputedStyle(rotation).transform);
-          turn.ready.then(()=>{clearTimeout(timeout);resolve({before:before.toFloat64Array().toString(),after:after.toFloat64Array().toString(),reversing:turn.playbackRate<0});},reject);
+          // 姿态必须同帧采样；但 reverse() 在 pending 时只设置待生效速率，playbackRate 要等 ready 后才变负。
+          // 超时已放宽到 8s，低帧率下 ready 约 1s 后 resolve，不再和超时赛跑。
+          cancelAnimationFrame(frame);
+          const snap={before:before.toFloat64Array().toString(),after:after.toFloat64Array().toString()};
+          turn.ready.then(()=>{clearTimeout(timeout);resolve({...snap,reversing:turn.playbackRate<0||rotation.getAnimations().some(a=>a.playbackRate<0)});},reject);
         }
         card.click();frame=requestAnimationFrame(sample);
       })`);

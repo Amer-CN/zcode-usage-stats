@@ -1,7 +1,23 @@
 /* Keep 3D paint surfaces sharp without changing the shared plane geometry.
- * The canvas copies source pixels once and retains its native-size backing. */
+ * The canvas is pre-filtered to roughly its on-screen size (incl. popover
+ * headroom and DPR), because the compositor samples layers bilinearly with no
+ * mipmaps: a 3072px bitmap shown at ~270px aliases thin strokes. */
 (() => {
   'use strict';
+  const POPOVER_MAX=1.75, TILT_HEADROOM=1.15, STEP=64;
+  // Successive halving with high-quality smoothing = a hand-built mip chain.
+  function downsample(image,width,height){
+    let src=image,w=image.naturalWidth,h=image.naturalHeight;
+    while(w/2>=width){
+      const next=document.createElement('canvas');
+      next.width=Math.max(1,Math.round(w/2));next.height=Math.max(1,Math.round(h/2));
+      const c=next.getContext('2d');
+      c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
+      c.drawImage(src,0,0,next.width,next.height);
+      src=next;w=next.width;h=next.height;
+    }
+    return src;
+  }
   function attach(root) {
     const scene=root.querySelector('.scene');
     scene.querySelectorAll('.frame-plane,.archive-plane').forEach(plane=>{
@@ -12,27 +28,46 @@
     });
     const image=scene.querySelector('.character-plane>.character-art>img');
     const art=image.parentElement;
+    const plane=image.closest('.character-plane');
     const canvas=document.createElement('canvas');
     canvas.className='character character-render';
     canvas.setAttribute('aria-hidden','true');
     image.after(canvas);
+    function target(){
+      const natural=image.naturalWidth;
+      const layout=image.offsetWidth||art.offsetWidth||340;
+      const base=Number(root.dataset.baseScale)||1;
+      const present=Math.max(Number(root.dataset.presentScale)||1,POPOVER_MAX);
+      const rest=Number(plane?.style.getPropertyValue('--rest-scale'))||1;
+      const dpr=window.devicePixelRatio||1;
+      const px=Math.ceil(layout*base*present*rest*dpr*TILT_HEADROOM/STEP)*STEP;
+      return Math.min(natural,Math.max(STEP,px));
+    }
     function paint() {
       if(!image.complete||!image.naturalWidth||root.dataset.live==='false')return;
-      // Keep one source-resolution canvas for rest, tilt and the popover. Drawing
-      // the original pixels avoids introducing a lower-resolution intermediate;
-      // the 3D compositor can then sample the same bitmap at every pose/scale.
-      const pixels=image.naturalWidth;
-      if(canvas.width===pixels&&art.dataset.rasterReady==='true')return;
-      canvas.width=pixels;
-      canvas.height=Math.round(pixels*image.naturalHeight/image.naturalWidth);
+      const pixels=target();
+      const current=art.dataset.rasterReady==='true'?canvas.width:0;
+      // Repaint only when we need more detail, or are far oversized.
+      if(current&&pixels<=current&&pixels*2>current)return;
+      const height=Math.round(pixels*image.naturalHeight/image.naturalWidth);
+      const source=downsample(image,pixels,height);
+      canvas.width=pixels;canvas.height=height;
       const context=canvas.getContext('2d');
       if(!context)return;
-      context.drawImage(image,0,0,canvas.width,canvas.height);
+      context.imageSmoothingEnabled=true;context.imageSmoothingQuality='high';
+      context.drawImage(source,0,0,pixels,height);
       image.classList.add('character-source');
       art.dataset.rasterReady='true';
       root.dataset.rasterPixels=String(pixels);
     }
     root.querySelector('.card-controller').addEventListener('cardGeometryChange',paint);
+    window.addEventListener('resize',paint);
+    // DPR changes (zoom, monitor switch, deviceScaleFactor) do not always fire resize.
+    (function watchDpr(){
+      if(!window.matchMedia)return;
+      const query=window.matchMedia('(resolution: '+(window.devicePixelRatio||1)+'dppx)');
+      query.addEventListener('change',()=>{if(root.isConnected){paint();watchDpr();}},{once:true});
+    })();
     image.addEventListener('load',paint,{once:true});
     paint();
   }

@@ -315,6 +315,35 @@ button.ust-sess-label:hover { color: var(--accent); text-decoration: underline; 
 .ust-album-message { min-height: 0; color: var(--ink); font-size: 12px; }
 .ust-album-message.is-visible { margin: 4px 0 18px; padding: 12px 16px; background: var(--accent-soft); border-radius: 8px; }
 .ust-album-message.is-error { background: var(--error-bg); color: var(--error-ink); }
+.ust-model-mapping { margin: 0 0 22px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.ust-model-mapping > summary { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 0; cursor: pointer; color: var(--ink); font-size: 13px; font-weight: 550; list-style: none; }
+.ust-model-mapping > summary::-webkit-details-marker { display: none; }
+.ust-model-mapping > summary > span { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--muted); }
+.ust-model-mapping > summary::after { content: ""; width: 6px; height: 6px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(45deg); margin: -4px 4px 0 0; }
+.ust-model-mapping[open] > summary::after { transform: rotate(225deg); margin-top: 3px; }
+.ust-mapping-body { padding: 0 0 14px; }
+.ust-mapping-note { margin: 8px 0 14px; max-width: 76ch; font-size: 12px; line-height: 1.7; color: var(--muted); overflow-wrap: anywhere; }
+.ust-mapping-toolbar { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+.ust-mapping-search { display: grid; gap: 6px; flex: 1 1 240px; max-width: 440px; }
+.ust-mapping-search > span, .ust-mapping-target > span { color: var(--muted); font-size: 11px; }
+.ust-mapping-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 170px) auto; align-items: center; gap: 16px; padding: 14px 0; border-top: 1px solid var(--rule); }
+.ust-mapping-identity { display: grid; gap: 4px; min-width: 0; }
+.ust-mapping-identity strong { color: var(--ink); font-size: 13px; line-height: 1.6; font-weight: 550; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ust-mapping-identity > span { color: var(--muted); font-size: 11px; line-height: 1.5; }
+.ust-mapping-target { display: grid; gap: 6px; min-width: 0; }
+.ust-mapping-target select { min-width: 0; width: 100%; min-height: 40px; padding: 8px; font: inherit; font-size: 12px; color: var(--ink); background: var(--bg); border: 1px solid var(--rule); border-radius: 7px; cursor: pointer; }
+.ust-mapping-target select:disabled { opacity: .6; cursor: default; }
+.ust-mapping-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
+.ust-mapping-actions .ust-btn { min-height: 40px; }
+.ust-mapping-feedback { padding: 10px 12px; border-radius: 7px; color: var(--ink); background: var(--accent-soft); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.ust-mapping-feedback.is-error { color: var(--error-ink); background: var(--error-bg); }
+@media (max-width: 620px) {
+  .ust-mapping-row { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .ust-mapping-search { max-width: none; }
+  .ust-mapping-actions { justify-content: start; }
+  .ust-mapping-target select, .ust-mapping-actions .ust-btn, .ust-mapping-toolbar .ust-btn { min-height: 44px; }
+  .ust-mapping-target select { font-size: 16px; }
+}
 .ust-album-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 28px; align-items: start; }
 .ust-album-item { min-width: 0; }
 .ust-album-item:has(.is-popover) { position: relative; z-index: 70; }

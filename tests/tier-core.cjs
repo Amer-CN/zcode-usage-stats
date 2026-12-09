@@ -33,8 +33,9 @@ const { pathToFileURL } = require('node:url');
       'Sonnet',
       'HAIKU',
     ].map((model) => familyOf(model).key), ['claude', 'claude', 'claude', 'claude', 'claude', 'claude']);
-    assert.equal(familyOf('octopus-bridge-v1').key, 'octopus');
-    assert.equal(familyOf('sonnetary-v1').key, 'sonnetary');
+    assert.equal(familyOf('octopus-bridge-v1').label, 'octopus-bridge-v1');
+    assert.equal(familyOf('sonnetary-v1').label, 'sonnetary-v1');
+    assert.notEqual(familyOf('octopus-bridge-v1').key, familyOf('sonnetary-v1').key);
   });
 
   check('Claude 系列别名跨模型名合并用量、模型清单与活跃日', () => {
@@ -109,7 +110,8 @@ const { pathToFileURL } = require('node:url');
     assert.equal(familyOf('gpt-5-codex').key, 'gpt');
     assert.equal(familyOf('claude-opus-4').key, 'claude');
     assert.equal(familyOf('hy3-preview').key, 'hunyuan');
-    assert.equal(familyOf('muse-large').key, 'muse');
+    assert.equal(familyOf('muse-large').label, 'muse-large');
+    assert.notEqual(familyOf('muse-large').key, familyOf('muse-preview').key);
     assert.equal(familyOf('').key, 'unknown');
   });
 
@@ -119,7 +121,8 @@ const { pathToFileURL } = require('node:url');
       'gpt/claude-opus-4-6',
       'provider/claude-haiku-4-5',
     ].map((model) => familyOf(model).key), ['claude', 'claude', 'claude']);
-    assert.equal(familyOf('provider/custom-model-v1').key, 'custom');
+    assert.equal(familyOf('provider/custom-model-v1').label, 'provider/custom-model-v1');
+    assert.notEqual(familyOf('provider/custom-model-v1').key, familyOf('provider/custom-model-v2').key);
     assert.equal(familyOf('opus').key, 'claude');
     assert.equal(familyOf('sonnet').key, 'claude');
     assert.equal(familyOf('haiku').key, 'claude');
@@ -240,7 +243,7 @@ const { pathToFileURL } = require('node:url');
     const days = [{ date: '2026-01-01', total: 10, byModel: [{ model: 'constructor', total: 10 }, { model: 'x', total: Infinity }] }];
     const v = buildCards(days, normalizeCardState({ revision: 3, families: { constructor: { tier: 'R', history: [] } } }));
     assert.equal(v.revision, 3);
-    assert.deepEqual(v.cards.map((c) => [c.key, c.tier]), [['constructor', 'R']]);
+    assert.deepEqual(v.cards.map((c) => [c.key, c.tier]), [[familyOf('constructor').key, 'R']]);
     assert.equal(buildCards(days, null).cards[0].tier, 'N');
   });
 

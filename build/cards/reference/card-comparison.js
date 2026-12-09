@@ -300,6 +300,8 @@
         unit.pendingTurn=null;
         // Closed (or detached) during the deferral: settleClose already reset state.
         if(!unit.opened||unit.closing||!unit.root.isConnected)return;
+        // Reduced motion switched on during the deferral: land face-on without turning.
+        if(reduced.matches){unit.turning=false;syncRestProjection(unit,unit.spring.x===.5&&unit.spring.y===.5);return;}
         unit.turn=unit.rotation.animate(flipFrames,{duration:presentMotion.duration,easing:presentMotion.easing});
         unit.turn.finished.then(()=>{
           unit.turning=false;
@@ -377,7 +379,11 @@
     else if(reduced.matches){
       units.forEach(destroyTilt);
       if(active?.closing)settleClose(active);
-      else if(active){active.turn?.finish();active.move?.finish();center(active,false);}
+      else if(active){
+        // A deferred first turn may not exist yet; cancel it so it cannot start after this change.
+        if(active.pendingTurn){active.pendingTurn=null;active.turning=false;}
+        active.turn?.finish();active.move?.finish();center(active,false);
+      }
     }
     else if(active||hovered)initialize(active||hovered);
     status();

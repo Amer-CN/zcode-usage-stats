@@ -1529,6 +1529,97 @@ window.__ModuleLoader__.load({
 					element("span", null, phase === "failed" ? "升级未完成" : "RANK UP"),
 					element("strong", null, card.label + "  " + from + " → " + to)));
 		}
+		function ModelFamilyMapping({ value, onChange, disabled, lock, onBusy }) {
+			const [query, setQuery] = react.useState("");
+			const [showAll, setShowAll] = react.useState(false);
+			const [drafts, setDrafts] = react.useState(() => new Map());
+			const [limit, setLimit] = react.useState(20);
+			const [saving, setSaving] = react.useState(null);
+			const [feedback, setFeedback] = react.useState(null);
+			const request = react.useRef(null);
+			react.useEffect(() => () => {
+				if (request.current) { request.current.abort(); lock.current = false; }
+			}, []);
+			const mapping = value?.mapping;
+			const models = mapping?.models || [];
+			const families = mapping?.families || [];
+			const unresolved = models.filter((row) => !row.automatic.known && !row.manual).length;
+			const needle = query.trim().toLowerCase();
+			const filtered = models.filter((row) => (showAll || row.manual || !row.automatic.known)
+				&& (!needle || row.model.toLowerCase().includes(needle)));
+			const pick = (model, family) => setDrafts((previous) => new Map(previous).set(model, family));
+			const save = async (row, family) => {
+				if (disabled || saving || lock.current) return;
+				lock.current = true;
+				const controller = new AbortController(); request.current = controller;
+				setSaving(row.model); setFeedback(null); onBusy(true);
+				try {
+					const response = await fetch("/api/usage-stats/cards/model-family", {
+						method: "POST", credentials: "same-origin", signal: controller.signal,
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ model: row.model, family, revision: Number(value.revision) || 0 }),
+					});
+					const json = await response.json();
+					if (controller.signal.aborted) return;
+					if (json.cards) onChange(json.cards);
+					if (!response.ok || !json.ok) {
+						const messages = {
+							"stale-revision": "归属或卡级已更新，请检查后重试。",
+							"unknown-model": "未找到这个模型，请刷新后重试。",
+							"unknown-family": "请选择列表中的厂商。",
+							"invalid-model": "模型名称过长或无效，无法保存归属。",
+							"snapshot-pending": "统计仍在加载，请稍后重试。",
+						};
+						setFeedback({ failed: true, text: messages[json.error] || "模型归属保存失败，请重试。" });
+						return;
+					}
+					setDrafts((previous) => { const next = new Map(previous); next.delete(row.model); return next; });
+					const label = families.find((option) => option.key === family)?.label || family;
+					setFeedback({ text: family === null ? "已移除 " + row.model + " 的手动归属" : row.model + " 已归入 " + label });
+				} catch (error) {
+					if (!controller.signal.aborted) setFeedback({ failed: true, text: "模型归属保存失败，请重试。" });
+				} finally {
+					lock.current = false;
+					if (!controller.signal.aborted) { request.current = null; setSaving(null); onBusy(false); }
+				}
+			};
+			return element("details", { className: "ust-model-mapping" },
+				element("summary", null, "模型归属", element("span", null, unresolved ? unresolved + " 个待归属" : "逐项指定厂商")),
+				!mapping ? element("p", { className: "ust-mapping-note" }, "请重启 DSH 宿主以加载模型归属功能。") :
+				element("div", { className: "ust-mapping-body" },
+					element("p", { className: "ust-mapping-note" }, "匿名模型不自动推断。请选择厂商后保存；只影响当前完整模型名的卡册归属，其他相似名称仍需单独指定。"),
+					element("div", { className: "ust-mapping-toolbar" },
+						element("label", { className: "ust-mapping-search" }, element("span", null, "搜索模型名称"),
+							element("input", { type: "search", className: "ust-search", "aria-label": "搜索模型名称", value: query,
+								onChange: (event) => { setQuery(event.target.value); setLimit(20); } })),
+						element("button", { type: "button", className: "ust-btn ust-btn--ghost", "aria-pressed": showAll,
+							onClick: () => { setShowAll(!showAll); setLimit(20); } }, showAll ? "待归属与已指定" : "全部模型")),
+					feedback ? element("p", { className: "ust-mapping-feedback" + (feedback.failed ? " is-error" : ""),
+						role: feedback.failed ? "alert" : "status", "aria-live": "polite" }, feedback.text) : null,
+					!filtered.length ? element("p", { className: "ust-mapping-note" }, needle ? "没有匹配的模型名称。" :
+						"没有待归属或已手动指定的模型。可切换到全部模型纠正自动归属。") :
+					element("div", { className: "ust-mapping-list" }, filtered.slice(0, limit).map((row) => {
+						const selected = drafts.has(row.model) ? drafts.get(row.model) : row.manual ? row.family.key : "";
+						const blocked = disabled || !!saving;
+						return element("div", { key: row.model, className: "ust-mapping-row", "aria-label": row.model + " 模型归属" },
+							element("div", { className: "ust-mapping-identity" }, element("strong", null, row.model),
+								element("span", null, row.manual ? "手动归属 · " + row.family.label : row.automatic.known ? "自动识别 · " + row.automatic.label : "未指定厂商 · 独立累计"),
+								element("span", null, fmtTokens(row.total) + " Token")),
+							element("label", { className: "ust-mapping-target" }, element("span", null, "目标厂商"),
+								element("select", { value: selected, disabled: blocked, "aria-label": "为 " + row.model + " 选择厂商",
+									onChange: (event) => pick(row.model, event.target.value) },
+									element("option", { value: "" }, "请选择厂商"),
+									families.map((option) => element("option", { key: option.key, value: option.key }, option.label)))),
+							element("div", { className: "ust-mapping-actions" },
+								element("button", { type: "button", className: "ust-btn", "aria-label": "保存 " + row.model + " 的归属",
+									disabled: blocked || !selected || selected === (row.manual ? row.family.key : "") || row.model.length > 512,
+									onClick: () => { if (selected) save(row, selected); } }, saving === row.model ? "保存中…" : "保存归属"),
+								row.manual ? element("button", { type: "button", className: "ust-btn ust-btn--ghost", disabled: blocked,
+									"aria-label": "移除 " + row.model + " 的手动归属", onClick: () => save(row, null) }, "移除手动归属") : null));
+					})),
+					filtered.length > limit ? element("button", { type: "button", className: "ust-btn", onClick: () => setLimit(limit + 20) }, "显示更多模型") : null,
+					element("p", { className: "ust-mapping-note" }, "归属保存在当前 profile。修改或移除后按当前选择重算历史用量；已获得的厂商卡级不会随模型搬到其他家族。")));
+		}
 		const ALBUM_SORT_KEY = "zcode-usage-stats:album-sort:v1";
 		const ALBUM_SORT_OPTIONS = [
 			{ id: "usage", label: "用量" },
@@ -1661,6 +1752,8 @@ window.__ModuleLoader__.load({
 										element("progress", { max: card.next.equiv, value: Math.min(card.equivDays, card.next.equiv), "aria-label": "等效天数" }))))
 								: element("div", { className: "ust-card-max" }, element(IconShield), element("strong", null, "UR · 已达到最高等级"))));
 				})),
+				element(ModelFamilyMapping, { value, onChange, disabled: !!busy || !!flight || !!value?.error, lock,
+					onBusy: (saving) => setBusy(saving ? "mapping" : null) }),
 				element("details", { className: "ust-album-rules" }, element("summary", null, "收藏说明", element("span", null, "规则与许可")),
 					element("div", { className: "ust-rules-body" },
 						element("p", null, "个人日用量基准：" + fmtTokens(value?.base || 0) + " Token。卡册按全部历史积累，不受统计日期筛选影响。"),
@@ -2028,7 +2121,9 @@ window.__ModuleLoader__.load({
 							"aria-controls": "ust-" + id, tabIndex: pageTab === id ? 0 : -1,
 							className: "ust-tab" + (pageTab === id ? " active" : ""), onClick: () => switchPageTab(id),
 						}, element(Icon), label)))),
-				pageTab === "album" ? element(CardAlbum, { value: data.cards, onChange: (cards) => setData((previous) => ({ ...previous, cards })) }) : null,
+				pageTab === "album" ? element(CardAlbum, { value: data.cards, onChange: (cards) => setData((previous) =>
+					previous?.cards && (Number(previous.cards.revision) || 0) > (Number(cards?.revision) || 0)
+						? previous : { ...previous, cards }) }) : null,
 				pageTab === "stats" ? element("div", { className: "ust-stats-content", id: "ust-stats", role: "tabpanel", "aria-labelledby": "ust-tab-stats" },
 					element(SummaryMetrics, { summary: data.summary }),
 					element("div", { className: "ust-analysis-head" },

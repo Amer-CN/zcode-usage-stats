@@ -54,7 +54,7 @@ async function call(routes, url, method = 'GET', input, contentType = 'applicati
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   const deepseek = summary.cards.cards.find((card) => card.key === 'deepseek');
-  const muse = summary.cards.cards.find((card) => card.key === 'muse');
+  const muse = summary.cards.cards.find((card) => card.models.length === 1 && card.models[0] === 'muse-large');
   const gpt = summary.cards.cards.find((card) => card.key === 'gpt');
   assert.equal(deepseek.tier, 'N');
   assert.equal(deepseek.eligible, 'UR');
@@ -78,11 +78,11 @@ async function call(routes, url, method = 'GET', input, contentType = 'applicati
   assert.equal((await call(routes, url, 'POST', '{')).statusCode, 400);
   assert.equal((await call(routes, url, 'POST', 'x'.repeat(4097))).statusCode, 413);
   assert.equal((await call(routes, url, 'POST', { family: 'absent', tier: 'R' })).statusCode, 404);
-  const blocked = await call(routes, url, 'POST', { family: 'muse', tier: 'R' });
+  const blocked = await call(routes, url, 'POST', { family: muse.key, tier: 'R' });
   assert.equal(blocked.statusCode, 409);
   assert.equal(blocked.json.error, 'artwork-not-ready');
   assert.equal(blocked.json.cards.revision, summary.cards.revision, 'blocked artwork never writes a new revision');
-  assert.equal(blocked.json.cards.cards.find((card) => card.key === 'muse').tier, 'N');
+  assert.equal(blocked.json.cards.cards.find((card) => card.key === muse.key).tier, 'N');
   assert.equal((await call(routes, url, 'POST', { family: 'deepseek', tier: 'UR' })).json.error, 'skip');
   const pair = await Promise.all([1, 2].map(() => call(routes, url, 'POST', { family: 'deepseek', tier: 'R' })));
   assert.deepEqual(pair.map((r) => r.statusCode).sort(), [200, 409]);

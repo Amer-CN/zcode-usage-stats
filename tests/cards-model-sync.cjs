@@ -8,7 +8,11 @@ const { pathToFileURL } = require('node:url');
 const root = path.join(__dirname, '..');
 const reference = path.join(root, 'build/cards/reference');
 const read = (name) => fs.readFileSync(path.join(reference, name), 'utf8');
-const hash = (name) => crypto.createHash('sha256').update(fs.readFileSync(path.join(reference, name))).digest('hex');
+const hash = (name) => {
+  const data = fs.readFileSync(path.join(reference, name));
+  const bytes = /\.(png|ttf)$/.test(name) ? data : Buffer.from(data.toString('utf8').replace(/\r\n/g, '\n'));
+  return crypto.createHash('sha256').update(bytes).digest('hex');
+};
 
 (async () => {
   const { ARTWORK_FAMILIES, familyOf, buildCards } = await import(pathToFileURL(path.join(root, 'lib/tier-core.mjs')).href);
@@ -24,7 +28,7 @@ const hash = (name) => crypto.createHash('sha256').update(fs.readFileSync(path.j
   assert.equal(hash('claude-apprentice-cutout.png'), '7b75520c07d14e575358a6d7cf4054a08110813fcdbc60bcddca629f0642bd30');
   assert.equal(hash('gpt-dragon-cutout.png'), 'bcbf1ede56df90f77f25e6abfc1c9530ca06a0e38acaeff887c4223533516327');
   assert.equal(hash('claude-tier-parity.css'), '0186e259bbc3b2cfc46ee48dc25bd0e0d0558f1ddeed332e4bf40e756cab04ee');
-  assert.equal(hash('gpt-tiers.css'), '67042cca7c8fd5cde550628b7d94d6ab7dbf524cdcb0a684f7037069b8e04e3c');
+  assert.equal(hash('gpt-tiers.css'), 'd62cd4cb259b2345a0fe1459884ebbf451201d2bc30176eb483d1f3e74f3c57a');
   const manifest = JSON.parse(read('manifest.json'));
   assert.deepEqual(Object.keys(manifest.files).sort(), fs.readdirSync(reference).filter((name) => name !== 'manifest.json').sort());
   for (const [name, expected] of Object.entries(manifest.files)) {
