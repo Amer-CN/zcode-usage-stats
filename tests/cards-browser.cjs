@@ -145,8 +145,8 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
     const capturePortrait = async (model, tier = 'UR') => {
       const geo = await ev(`(()=>{const root=[...document.querySelectorAll('.card-size')].find(card=>card.dataset.model===${JSON.stringify(model)}&&card.dataset.displayTier===${JSON.stringify(tier)}&&card.getClientRects().length);
         const image=root?.querySelector('.character-plane>.character-art>img');if(!image)return null;const rect=image.getBoundingClientRect(),canvas=root.querySelector('canvas.character-render'),plane=image.closest('.character-plane');
-        const layout=image.offsetWidth||image.parentElement.offsetWidth||340,base=Number(root.dataset.baseScale)||1,present=Math.max(Number(root.dataset.presentScale)||1,1.75),rest=Number(plane.style.getPropertyValue('--rest-scale'))||1;
-        const budget=Math.min(image.naturalWidth,Math.max(64,Math.ceil(layout*base*present*rest*devicePixelRatio*1.15/64)*64));
+        const layout=image.offsetWidth||image.parentElement.offsetWidth||340,base=Number(root.dataset.baseScale)||1,present=Number(root.dataset.presentScale)||1,rest=Number(plane.style.getPropertyValue('--rest-scale'))||1,headroom=present>1?1.15:1.45;
+        const budget=Math.min(image.naturalWidth,Math.max(64,Math.ceil(layout*base*present*rest*devicePixelRatio*headroom/64)*64));
         const face=(image.dataset.face||'').trim().split(/[ ]+/).map(Number),[cx,cy,rx,ry]=face.length===4?face:[.5,.2,.12,.12];
         return {roi:{x:scrollX+rect.x+(cx-rx*1.4)*rect.width,y:scrollY+rect.y+(cy-ry*1.4)*rect.height,w:rx*2.8*rect.width,h:ry*2.8*rect.height},
           rect:{x:rect.x,y:rect.y,w:rect.width,h:rect.height},dpr:devicePixelRatio,raster:{width:canvas?.width||0,height:canvas?.height||0,budget}};})()`);
@@ -158,9 +158,9 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
     const measurePortraitSharpness = async (model, tier = 'UR') => {
       const raster = await ev(`new Promise(resolve=>{const started=performance.now();const check=()=>{const root=[...document.querySelectorAll('.card-size')].find(card=>card.dataset.model===${JSON.stringify(model)}&&card.dataset.displayTier===${JSON.stringify(tier)}&&card.getClientRects().length),image=root?.querySelector('.character-plane>.character-art>img'),canvas=root?.querySelector('canvas.character-render'),plane=image?.closest('.character-plane');
         if(!image||!canvas){resolve({ready:false,width:canvas?.width||0,budget:0,dpr:devicePixelRatio});return;}
-        const layout=image.offsetWidth||image.parentElement.offsetWidth||340,base=Number(root.dataset.baseScale)||1,present=Math.max(Number(root.dataset.presentScale)||1,1.75),rest=Number(plane.style.getPropertyValue('--rest-scale'))||1;
-        const budget=Math.min(image.naturalWidth,Math.max(64,Math.ceil(layout*base*present*rest*devicePixelRatio*1.15/64)*64));
-        if(canvas.width>=budget&&canvas.width<=budget*2){resolve({ready:true,width:canvas.width,budget,dpr:devicePixelRatio});return;}
+        const layout=image.offsetWidth||image.parentElement.offsetWidth||340,base=Number(root.dataset.baseScale)||1,present=Number(root.dataset.presentScale)||1,rest=Number(plane.style.getPropertyValue('--rest-scale'))||1,headroom=present>1?1.15:1.45;
+        const budget=Math.min(image.naturalWidth,Math.max(64,Math.ceil(layout*base*present*rest*devicePixelRatio*headroom/64)*64));
+        if(canvas.width>=budget&&canvas.width<budget*1.25){resolve({ready:true,width:canvas.width,budget,dpr:devicePixelRatio});return;}
         if(performance.now()-started>5000){resolve({ready:false,width:canvas.width,budget,dpr:devicePixelRatio});return;}setTimeout(check,20);};check();})`);
       assert.equal(raster.ready,true,model+' '+tier+' canvas settles to current DPR budget: '+JSON.stringify(raster));
       const rest = await capturePortrait(model, tier);
@@ -428,11 +428,11 @@ const intervals = (times) => times.slice(1).map((time, index) => time - times[in
           await sleep(40);
         }
         assert.deepEqual(errors, [], 'GPT ' + tier);
-        const gpt = await ev(`(()=>{const card=document.querySelector('.card-size'),scene=card.querySelector('.scene'),image=card.querySelector('.character-source'),canvas=card.querySelector('.character-render'),plane=card.querySelector('.character-plane'),style=getComputedStyle(plane),matrix=new DOMMatrix(style.transform);return {
+        const gpt = await ev(`(()=>{const card=document.querySelector('.card-size'),scene=card.querySelector('.scene'),image=card.querySelector('.character-source'),canvas=card.querySelector('.character-render'),plane=card.querySelector('.character-plane'),style=getComputedStyle(plane),matrix=new DOMMatrix(style.transform),present=Number(card.dataset.presentScale)||1,headroom=present>1?1.15:1.45;return {
           model:card.dataset.model,tier:card.dataset.displayTier,brand:card.querySelector('.archive-brand').textContent,name:card.querySelector('.archive-name').textContent,
           serial:card.querySelector('[data-critical="serial"]').textContent,value:card.querySelector('.archive-number').textContent,
           art:image?.getAttribute('src'),dimensions:[image?.naturalWidth,image?.naturalHeight,canvas?.width,canvas?.height],
-          rasterBudget:Math.min(image?.naturalWidth||0,Math.max(64,Math.ceil((image?.offsetWidth||image?.parentElement?.offsetWidth||340)*(Number(card.dataset.baseScale)||1)*Math.max(Number(card.dataset.presentScale)||1,1.75)*(Number(plane.style.getPropertyValue('--rest-scale'))||1)*devicePixelRatio*1.15/64)*64)),source:image&&getComputedStyle(image).opacity,canvas:canvas&&getComputedStyle(canvas).display,
+          rasterBudget:Math.min(image?.naturalWidth||0,Math.max(64,Math.ceil((image?.offsetWidth||image?.parentElement?.offsetWidth||340)*(Number(card.dataset.baseScale)||1)*present*(Number(plane.style.getPropertyValue('--rest-scale'))||1)*devicePixelRatio*headroom/64)*64)),source:image&&getComputedStyle(image).opacity,canvas:canvas&&getComputedStyle(canvas).display,
           flat:scene.classList.contains('is-flat'),resting:card.classList.contains('is-resting-projection'),depths:[...scene.querySelectorAll(':scope>.plane')].map(node=>Number.parseFloat(node.style.getPropertyValue('--z'))),
           zoom:Number.parseFloat(style.zoom),restScale:Number(plane.style.getPropertyValue('--rest-scale')),physicalScale:matrix.m11*(Number.parseFloat(style.zoom)||1),
           reflection:getComputedStyle(card.querySelector('.character-reflect')).display,grating:getComputedStyle(card.querySelector('.laser-grating')).display,

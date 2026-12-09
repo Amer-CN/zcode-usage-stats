@@ -252,7 +252,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         const dg = Math.abs(lit.data[p + 1] - plain.data[q + 1]);
         const db = Math.abs(lit.data[p + 2] - plain.data[q + 2]);
         if (dr <= 4 && dg <= 4 && db <= 4) continue;
-        if (x / config.dpr >= clip.left - 1 && x / config.dpr <= clip.right + 1 && y / config.dpr >= clip.top - 1 && y / config.dpr <= clip.bottom + 1) inside++; else outside++;
+        const px=(x+.5)/config.dpr,py=(y+.5)/config.dpr;
+        if (px >= clip.left - 1 && px <= clip.right + 1 && py >= clip.top - 1 && py <= clip.bottom + 1) inside++; else outside++;
       }
       record.pixelDifference = { inside, outside };
       check(inside > 100, label + ' visible sweep pixels over actual artwork', { inside, outside });

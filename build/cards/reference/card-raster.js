@@ -1,10 +1,9 @@
 /* Keep 3D paint surfaces sharp without changing the shared plane geometry.
- * The canvas is pre-filtered to roughly its on-screen size (incl. popover
- * headroom and DPR), because the compositor samples layers bilinearly with no
- * mipmaps: a 3072px bitmap shown at ~270px aliases thin strokes. */
+ * Size the pre-filtered canvas for the current presentation, not a hypothetical
+ * popover. Keep a little extra detail for the small card's fine portrait lines. */
 (() => {
   'use strict';
-  const POPOVER_MAX=1.75, TILT_HEADROOM=1.15, STEP=64;
+  const SMALL_CARD_HEADROOM=1.45, TILT_HEADROOM=1.15, STEP=64;
   // Successive halving with high-quality smoothing = a hand-built mip chain.
   function downsample(image,width,height){
     let src=image,w=image.naturalWidth,h=image.naturalHeight;
@@ -37,18 +36,19 @@
       const natural=image.naturalWidth;
       const layout=image.offsetWidth||art.offsetWidth||340;
       const base=Number(root.dataset.baseScale)||1;
-      const present=Math.max(Number(root.dataset.presentScale)||1,POPOVER_MAX);
+      const present=Number(root.dataset.presentScale)||1;
       const rest=Number(plane?.style.getPropertyValue('--rest-scale'))||1;
       const dpr=window.devicePixelRatio||1;
-      const px=Math.ceil(layout*base*present*rest*dpr*TILT_HEADROOM/STEP)*STEP;
+      const headroom=present>1?TILT_HEADROOM:SMALL_CARD_HEADROOM;
+      const px=Math.ceil(layout*base*present*rest*dpr*headroom/STEP)*STEP;
       return Math.min(natural,Math.max(STEP,px));
     }
     function paint() {
       if(!image.complete||!image.naturalWidth||root.dataset.live==='false')return;
       const pixels=target();
       const current=art.dataset.rasterReady==='true'?canvas.width:0;
-      // Repaint only when we need more detail, or are far oversized.
-      if(current&&pixels<=current&&pixels*2>current)return;
+      // Ignore tiny budget changes, but release popover-sized backing after returning.
+      if(current&&pixels<=current&&current<pixels*1.25)return;
       const height=Math.round(pixels*image.naturalHeight/image.naturalWidth);
       const source=downsample(image,pixels,height);
       canvas.width=pixels;canvas.height=height;
