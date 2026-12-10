@@ -1803,7 +1803,7 @@ window.__ModuleLoader__.load({
 							element("a", { href: "/api/usage-stats/card-assets/SOURCE.claude.md", target: "_blank", rel: "noopener" }, "Claude 素材与许可", element(IconArrowUpRight)),
 							" · ",
 							element("a", { href: "/api/usage-stats/card-assets/SOURCE.gpt.md", target: "_blank", rel: "noopener" }, "GPT 素材与许可", element(IconArrowUpRight))),
-						element("p", null, "GPT 角色素材目前仅供本机使用；公开分发前仍需核清逐图授权。"))),
+						element("p", null, "GPT 角色由 ZipZipPipe 创作；原图来源、改图说明与作者声明记录见「GPT 素材与许可」。"))),
 				viewing ? element(TierViewer, {
 					key: viewing.card.key,
 					card: viewing.card, tier: viewing.tier, serial: cards.indexOf(viewing.card) + 1, flying: !!flight,

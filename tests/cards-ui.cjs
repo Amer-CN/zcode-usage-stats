@@ -22,8 +22,9 @@ const view = () => ({ algorithm: 'adaptive-v1', base: 100, error: null, cards: [
   assert.equal(h.findByText('Claude 素材与许可')?.props.href, '/api/usage-stats/card-assets/SOURCE.claude.md');
   assert.equal(h.findByText('GPT 素材与许可')?.props.href, '/api/usage-stats/card-assets/SOURCE.gpt.md');
   const rules = h.textOf(h.findByClass('ust-album-rules'));
-  assert.match(rules, /GPT[\s\S]*本机/, 'GPT local artwork availability is not presented as unrestricted distribution permission');
-  assert.match(rules, /公开分发/, 'the album discloses the unresolved public distribution boundary');
+  assert.match(rules, /ZipZipPipe/, 'the card discloses the creator attribution');
+  assert.match(rules, /GPT 素材与许可/, 'the card directs users to its source record');
+  assert.doesNotMatch(rules, /GPT 角色素材目前仅供本机使用/, 'historical local integration scope is not presented as the creator’s restriction');
   assert.equal(h.findByClass('ust-album-ready'), null, 'unfinished artwork never counts as upgradeable');
   assert.equal(h.findByText('暂不可升级')?.props.disabled, true, 'eligible family without art stays blocked');
   assert.ok(h.text().includes('卡面待制作'));
