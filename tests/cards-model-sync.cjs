@@ -8,11 +8,11 @@ const { pathToFileURL } = require('node:url');
 const root = path.join(__dirname, '..');
 const reference = path.join(root, 'build/cards/reference');
 const read = (name) => fs.readFileSync(path.join(reference, name), 'utf8');
-const hash = (name) => {
-  const data = fs.readFileSync(path.join(reference, name));
-  const bytes = /\.(png|ttf)$/.test(name) ? data : Buffer.from(data.toString('utf8').replace(/\r\n/g, '\n'));
-  return crypto.createHash('sha256').update(bytes).digest('hex');
+const canonicalBytes = (name, file) => {
+  const data = fs.readFileSync(file);
+  return /\.(png|ttf)$/.test(name) ? data : Buffer.from(data.toString('utf8').replace(/\r\n/g, '\n'));
 };
+const hash = (name) => crypto.createHash('sha256').update(canonicalBytes(name, path.join(reference, name))).digest('hex');
 
 (async () => {
   const { ARTWORK_FAMILIES, familyOf, buildCards } = await import(pathToFileURL(path.join(root, 'lib/tier-core.mjs')).href);
@@ -50,7 +50,7 @@ const hash = (name) => {
     'gpt-openai-mark-pattern.svg', 'gpt-openai-mark-foil.svg', 'gpt-scale-engraving.svg',
     'noto-serif-sc-longniang-600.ttf', 'SOURCE.gpt.md', 'SOURCE.gpt-mark.md', 'LICENSE.NotoSerifSC-GPT.txt']) {
     assert.ok(CARD_ASSETS[name], 'asset is served: ' + name);
-    assert.deepEqual(fs.readFileSync(path.join(root, 'assets/cards', name)), fs.readFileSync(path.join(reference, name)));
+    assert.deepEqual(canonicalBytes(name, path.join(root, 'assets/cards', name)), canonicalBytes(name, path.join(reference, name)), 'published asset matches the reference: ' + name);
   }
   for (const name of ['claude-reading-room-mask.svg', 'gpt-openai-mark-foil.svg', 'gpt-scale-engraving.svg', 'noto-serif-sc-longniang-600.ttf']) {
     assert.ok(css.includes('/api/usage-stats/card-assets/' + name), 'CSS uses the host route: ' + name);
