@@ -1,5 +1,6 @@
 /* 历史卡面：等级只升不降，但获得过的每一级都能回看；查看器可切换等级、关闭、并能触发重播。 */
 const assert = require('node:assert/strict');
+require('./tier-viewer-focus.cjs');
 const { createHarness } = require('./client-harness.cjs');
 const view = () => ({ algorithm: 'adaptive-v1', base: 100, error: null, cards: [
   { key: 'glm', label: 'GLM', tier: 'SR', artwork: false, total: 1500, activeDays: 15, equivDays: 15,

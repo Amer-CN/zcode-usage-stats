@@ -1360,10 +1360,45 @@ window.__ModuleLoader__.load({
 		function TierViewer({ card, serial, tier, flying, onTier, onReplay, onClose }) {
 			const face = react.useRef(null);
 			const closeRef = react.useRef(null);
+			const dialogRef = react.useRef(null);
 			react.useEffect(() => {
-				// 重播期间按键交给动画（跳过），不让查看器同时关闭或翻页
+				const dialog = dialogRef.current, previous = document.activeElement;
+				if (!dialog) return undefined;
+				// 隔离从查看器到 body 的每一层兄弟节点，覆盖卡册和宿主外壳；保留原 inert 状态。
+				const isolated = [];
+				for (let branch = dialog; branch && branch !== document.body; branch = branch.parentElement) {
+					for (const sibling of branch.parentElement?.children || []) {
+						if (sibling === branch) continue;
+						isolated.push([sibling, sibling.getAttribute("inert")]);
+						sibling.setAttribute("inert", "");
+					}
+				}
+				const focusClose = () => closeRef.current?.focus();
+				const onFocus = (e) => { if (!dialog.contains(e.target)) focusClose(); };
+				const onTab = (e) => {
+					if (e.key !== "Tab") return;
+					const controls = Array.from(dialog.querySelectorAll('button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'))
+						.filter((node) => !node.closest?.("[inert], [hidden]"));
+					e.preventDefault();
+					const index = controls.indexOf(document.activeElement);
+					const next = index < 0 ? (e.shiftKey ? controls.length - 1 : 0) : (index + (e.shiftKey ? -1 : 1) + controls.length) % controls.length;
+					if (controls[next]) controls[next].focus(); else focusClose();
+				};
+				window.addEventListener("keydown", onTab, true);
+				window.addEventListener("focusin", onFocus, true);
+				focusClose();
+				return () => {
+					window.removeEventListener("keydown", onTab, true);
+					window.removeEventListener("focusin", onFocus, true);
+					for (const [node, inert] of isolated) {
+						if (inert === null) node.removeAttribute("inert"); else node.setAttribute("inert", inert);
+					}
+					if (previous?.isConnected && !previous.disabled && !previous.closest?.("[inert]")) previous.focus?.();
+				};
+			}, []);
+			react.useEffect(() => {
+				// 重播期间按键交给动画（跳过），焦点圈定与背景隔离持续到查看器卸载。
 				if (flying) return undefined;
-				if (closeRef.current && typeof closeRef.current.focus === "function") closeRef.current.focus();
 				const onKey = (e) => {
 					if (e.key === "Escape") { e.preventDefault(); onClose(); }
 					else if (e.key === "ArrowLeft") { e.preventDefault(); onTier(-1); }
@@ -1373,7 +1408,7 @@ window.__ModuleLoader__.load({
 				return () => window.removeEventListener("keydown", onKey, true);
 			}, [tier, flying]);
 			const index = CARD_TIERS.indexOf(tier), current = CARD_TIERS.indexOf(card.tier);
-			return element("div", { className: "ust-tierview", role: "dialog", "aria-modal": "true", "aria-label": card.label + " 历史卡面 " + tier,
+			return element("div", { className: "ust-tierview", ref: dialogRef, role: "dialog", "aria-modal": "true", "aria-label": card.label + " 历史卡面 " + tier,
 				onClick: (e) => { if (e.target === e.currentTarget) onClose(); } },
 				element("div", { className: "ust-tierview-panel" },
 					element("div", { className: "ust-tierview-head" },
