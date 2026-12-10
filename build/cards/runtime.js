@@ -26,6 +26,7 @@ function mountCollectibleCard(host, options) {
   let disposed = false;
   function listen(target) {
     return (type, callback, config) => {
+      if (disposed) return;
       target.addEventListener(type, callback, config);
       cleanups.push(() => target.removeEventListener(type, callback, config));
     };
@@ -75,6 +76,7 @@ function mountCollectibleCard(host, options) {
   const window = new Proxy(ownerWindow, {
     get(target, key) {
       if (key in locals) return locals[key];
+      if (key === "matchMedia") return matchMedia;
       if (key === "addEventListener") return (type, callback, config) => {
         listen(target)(type, callback, config);
         if (type === "scroll" && page) listen(page)(type, callback, config);
