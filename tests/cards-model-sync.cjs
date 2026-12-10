@@ -44,7 +44,7 @@ const hash = (name) => {
   assert.equal(gpt.height, 5504);
   assert.equal(gpt.nickname, '龙娘');
   assert.equal(context.window.ModelCard.materialOf('claude').nickname, '大小姐');
-  const { css, runtime } = require('../build/cards/build.cjs').buildCards();
+  const { css, runtime } = require('../build/cards/build.cjs').buildCards({ write: false });
   const { CARD_ASSETS } = await import(pathToFileURL(path.join(root, 'lib/card-assets.mjs')).href + '?model-sync');
   for (const name of ['claude-reading-room-mask.svg', 'gpt-dragon-cutout.png', 'gpt-openai-mark.svg',
     'gpt-openai-mark-pattern.svg', 'gpt-openai-mark-foil.svg', 'gpt-scale-engraving.svg',

@@ -1,0 +1,18 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.join(__dirname, '..');
+const assetsDir = path.join(root, 'assets/cards');
+const allowlistPath = path.join(root, 'lib/card-assets.mjs');
+const snapshot = () => ({ files: fs.readdirSync(assetsDir).sort().map((name) => [name, fs.readFileSync(path.join(assetsDir, name))]), allowlist: fs.readFileSync(allowlistPath) });
+const before = snapshot();
+const { buildCards } = require('../build/cards/build.cjs');
+const first = buildCards({ write: false }), second = buildCards({ write: false });
+assert.notStrictEqual(first.assets, second.assets, 'each call owns its asset map');
+assert.deepEqual(first.assets, second.assets, 'asset map is call-local and deterministic');
+assert.equal(first.allowlist, second.allowlist);
+assert.ok(first.assets['claude-mark.svg']);
+assert.equal(snapshot().allowlist.compare(before.allowlist), 0, 'read-only render does not rewrite allowlist');
+const after = snapshot();
+assert.deepEqual(after.files.map(([name, data]) => [name, data.toString('base64')]), before.files.map(([name, data]) => [name, data.toString('base64')]), 'read-only render does not copy assets');
+console.log('cards-build-readonly: PASS');
