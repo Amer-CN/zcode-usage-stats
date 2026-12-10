@@ -15,7 +15,8 @@ function setup() {
     removeAttribute(k) { this.attrs.delete(k); if (k === 'inert') this.inert = false; }
     contains(n) { return n === this || this.children.some(c => c.contains(n)); }
     focus() { if (!this.isConnected || this.disabled) return; for (let n = this; n; n = n.parentElement) if (n.inert) return; document.activeElement = this; this.focusCount = (this.focusCount || 0) + 1; }
-    querySelectorAll() { return this.children.flatMap(c => [c, ...c.querySelectorAll()]).filter(n => n.props.type === 'button' && !n.disabled); }
+    get tabIndex() { return this.props.tabIndex === undefined ? (this.props.type === 'button' ? 0 : -1) : Number(this.props.tabIndex); }
+    querySelectorAll() { return this.children.flatMap(c => [c, ...c.querySelectorAll()]).filter(n => (n.props.type === 'button' && !n.disabled) || (n.props.tabIndex !== undefined && n.tabIndex !== -1)); }
   }
   const body = document.body = new Node(), host = new Node(), shell = new Node(), background = new Node(), trigger = new Node({ type: 'button' });
   const preserved = new Node(); preserved.setAttribute('inert', 'existing');
@@ -57,6 +58,7 @@ function setup() {
   return { document, background, trigger, preserved, listeners, dispatch, cleanup, render,
     get root() { return root; }, get closed() { return closed; },
     controls: () => root.querySelectorAll(),
+    addTabTarget(tabIndex) { const node = new Node({ tabIndex }); root.append(node); return node; },
     switchTier() { tier = 'R'; render(); }, replay(value) { flying = value; render(); },
     strictRemount() { cleanup(); effects.forEach(e => { if (e) e.cleanup = e.fn(); }); },
     stealFocus() { document.activeElement = trigger; for (const fn of listeners.get('focusin') || []) fn({ target: trigger }); },
@@ -95,4 +97,14 @@ const removed = setup(); removed.trigger.isConnected = false; removed.cleanup();
 assert.notEqual(removed.document.activeElement, removed.trigger, 'disconnected trigger is not focused');
 const disabled = setup(); disabled.trigger.disabled = true; disabled.cleanup();
 assert.notEqual(disabled.document.activeElement, disabled.trigger, 'disabled trigger is not focused');
-console.log('tier-viewer-focus: PASS (synthetic Tab/Shift+Tab, focus guard, isolation, restoration, tiers, replay, StrictMode cleanup)');
+// CSS :not([tabindex="-1"]) alone must not admit other programmatic-only targets.
+for (const tabIndex of [-2, -3]) {
+  const negative = setup(), enabled = negative.controls();
+  negative.addTabTarget(tabIndex);
+  enabled.at(-1).focus(); negative.dispatch('Tab');
+  assert.equal(negative.document.activeElement, enabled[0], `Tab skips tabindex=${tabIndex}`);
+  negative.dispatch('Tab', true);
+  assert.equal(negative.document.activeElement, enabled.at(-1), `Shift+Tab skips tabindex=${tabIndex}`);
+  negative.cleanup();
+}
+console.log('tier-viewer-focus: PASS (synthetic Tab/Shift+Tab, negative tabIndex, focus guard, isolation, restoration, tiers, replay, StrictMode cleanup)');

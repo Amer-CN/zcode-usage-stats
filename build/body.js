@@ -1378,7 +1378,7 @@ window.__ModuleLoader__.load({
 				const onTab = (e) => {
 					if (e.key !== "Tab") return;
 					const controls = Array.from(dialog.querySelectorAll('button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'))
-						.filter((node) => !node.closest?.("[inert], [hidden]"));
+						.filter((node) => node.tabIndex >= 0 && !node.closest?.("[inert], [hidden]"));
 					e.preventDefault();
 					const index = controls.indexOf(document.activeElement);
 					const next = index < 0 ? (e.shiftKey ? controls.length - 1 : 0) : (index + (e.shiftKey ? -1 : 1) + controls.length) % controls.length;
