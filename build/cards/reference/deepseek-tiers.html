@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" media="(prefers-color-scheme:dark)" content="#101925">
+<meta name="theme-color" media="(prefers-color-scheme:light)" content="#e9edf3">
+<title>DeepSeek 五级卡面 · N / R / SR / SSR / UR 对照</title>
+<link rel="icon" href="data:,">
+<base href="./">
+<link rel="stylesheet" href="holo-card.css">
+<link rel="stylesheet" href="model-card-depth.css">
+<link rel="stylesheet" href="model-card-materials.css">
+<link rel="stylesheet" href="archive-spine-v2.css">
+<link rel="stylesheet" href="archive-spine-v3.css">
+<link rel="stylesheet" href="archive-spine-v4.css">
+<link rel="stylesheet" href="archive-spine-v5.css">
+<link rel="stylesheet" href="card-tiers.css">
+</head>
+<body>
+<main class="study-page">
+  <header class="study-header"><h1>DeepSeek 五级卡面 · N / R / SR / SSR / UR 对照</h1><p>五级共用同一张原图、同一套层级和交互，低等级是 UR 的图层逐级关掉、换色：N 灰、R 蓝、SR 紫、SSR 金、UR 彩虹。N 为平面；R 起有景深并开始反光，层距逐级加大（固定 1.2×）。N 到 SSR 人物都在框后，只有 UR 人物越框。点击卡片可取出、翻转并放大到视口中央；再次点击或按 Escape 收回，打开后滚动页面会跟随居中。</p></header>
+  <section class="full-art-comparison tier-comparison" aria-label="DeepSeek N、R、SR、SSR 与 UR 卡面对照">
+    <figure class="surface-study"><div class="archive-stage"><div class="card-size" data-card-unit="n" data-tier="N" data-display-tier="N" data-surface="text"></div></div><figcaption><h2>N · 普通</h2><p>灰色哑光平面卡：所有层在同一平面，人物在框后、遮住部分昵称。沿用 UR 的卡底、海底背景与框线并统一为灰色，只留一层不随光变化的鲸鱼暗纹；无任何反光。</p></figcaption></figure>
+    <figure class="surface-study"><div class="archive-stage"><div class="card-size" data-card-unit="r" data-tier="R" data-display-tier="R" data-surface="text"></div></div><figcaption><h2>R · 稀有</h2><p>蓝色卡底、海底背景与蓝钢边框；在 N 上解锁景深与第一层反光：UR 的激光光栅、鲸鱼箔纹、边缘光和人物光带，全部适配为蓝色；边框一道浅蓝光随角度滑动。层距比 SR 浅。</p></figcaption></figure>
+    <figure class="surface-study"><div class="archive-stage"><div class="card-size" data-card-unit="sr" data-tier="SR" data-display-tier="SR" data-surface="text"></div></div><figcaption><h2>SR · 超稀有</h2><p>在 R 上加箔纹光带：沿用 UR 的稀疏光栅、鲸鱼箔纹与箔纹光带，换成青紫二色，边框随角度在青与紫之间变色；无流光、无闪粉。人物在框后、遮住部分昵称，层距比 SSR 浅。</p></figcaption></figure>
+    <figure class="surface-study"><div class="archive-stage"><div class="card-size" data-card-unit="ssr" data-tier="SSR" data-display-tier="SSR" data-surface="text"></div></div><figcaption><h2>SSR · 史诗</h2><p>金属框与金箔，一道暖光沿边框流动；人物离开背景、位于框后，并遮住部分昵称。没有全彩虹，也不越框。</p></figcaption></figure>
+    <figure class="surface-study"><div class="archive-stage"><div class="card-size" data-card-unit="ur" data-tier="PR" data-display-tier="UR" data-finish="energy" data-surface="text"></div></div><figcaption><h2>UR · 传说（已定稿）</h2><p>全彩虹流动边框，人物越框并遮挡昵称，层距最大。</p></figcaption></figure>
+  </section>
+  <footer class="study-footer"><p>这是设计审阅页，每个等级只呈现自己的最终景深效果。鼠标悬停可观察当前卡（触屏横向轻拖），移开后回正；点击卡片取出并放大，首次展开会翻转一圈，滚动页面时展示卡追随视口。再次点击或按 Escape 收回。</p><p>223.41 亿为示例用量；未接入生产。<a href="SOURCE.md" target="_blank" rel="noopener">人物来源与许可</a> · <a href="OFL.txt" target="_blank" rel="noopener">角色名字体许可</a></p></footer>
+</main>
+<p class="sr-only" id="cardHelp">DeepSeek 鲸鱼娘卡面等级对照，累计 TOKEN 223.41 亿为示例用量。鼠标悬停（触屏横向轻拖）可观察当前卡面，方向键也可倾斜；Enter 或 Space 取出并放大，首次展开翻转一圈；再次操作或 Escape 收回。</p>
+<script src="vanilla-tilt.min.js"></script>
+<script src="model-card-core.js"></script>
+<script src="archive-spine-v2.js"></script>
+<script src="archive-spine-v3.js"></script>
+<script src="archive-spine-v4.js"></script>
+<script src="card-viewport.js"></script>
+<script src="card-raster.js"></script>
+<script src="archive-spine-v5.js"></script>
+<script src="card-comparison.js"></script>
+</body>
+</html>

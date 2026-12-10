@@ -39,6 +39,10 @@ const UNAVAILABLE = "\u0000unavailable";
 const LEGACY = "\u0000legacy";
 const LEGACY_LABEL = "归属不可用（仅历史汇总）";
 const UNAVAILABLE_LABEL = "工作目录不可用";
+const SESSION_TITLES = {
+  "sess-2": "重构明细接口：稳定会话标题",
+  "sess-f49": "第二页会话标题",
+};
 
 function buildFixtures() {
   const models = ["model-a", "model-b", "model-c", "model-d", "model-e", "model-f", "model-g", "model-h"];
@@ -154,9 +158,12 @@ class Renderer {
   constructor({ panelWidth }) {
     this.panelWidth = panelWidth;
     this.stores = new Map();
+    this.activeStores = new Set();
     this.current = null;
     this.pending = [];
     this.dirty = false;
+    this.unmounted = false;
+    this.postUnmountStateUpdates = 0;
     this.react = this.makeReact();
   }
 
@@ -171,6 +178,10 @@ class Renderer {
         if (slots.length <= i) slots[i] = { value: typeof init === "function" ? init() : init };
         const slot = slots[i];
         const set = (next) => {
+          if (self.unmounted) {
+            self.postUnmountStateUpdates++;
+            return;
+          }
           const value = typeof next === "function" ? next(slot.value) : next;
           if (Object.is(value, slot.value)) return;
           slot.value = value;
@@ -241,6 +252,7 @@ class Renderer {
     if (typeof node.type === "function") {
       const key = at + "#" + (node.type.displayName || node.type.name || "anonymous");
       const store = this.storeAt(key);
+      this.activeStores.add(key);
       const prev = this.current;
       this.current = { store, idx: 0 };
       let rendered;
@@ -264,7 +276,11 @@ class Renderer {
     // 量宽度：客户端用 useRef + getBoundingClientRect 实测容器宽，这里给一个固定宽
     const ref = props.ref;
     if (ref && typeof ref === "object" && ref.current === null) {
+      const renderer = this;
       ref.current = {
+        className: props.className || "",
+        focus() { renderer.focusedClassName = props.className || ""; },
+        querySelectorAll() { return []; },
         getBoundingClientRect: () => ({ width: this.panelWidth, height: 300 }),
         scrollLeft: 0,
         scrollWidth: 0,
@@ -274,9 +290,40 @@ class Renderer {
     return { host: node.type, props, children };
   }
 
+  unmount() {
+    if (this.unmounted) return;
+    this.unmounted = true;
+    this.pending = [];
+    for (const store of this.stores.values()) {
+      for (const slot of store.effects) {
+        if (slot && slot.mounted && typeof slot.cleanup === "function") {
+          try { slot.cleanup(); } catch { /* 清理失败不影响测试推进 */ }
+        }
+      }
+    }
+    this.stores.clear();
+    this.activeStores.clear();
+    this.root = null;
+    this.nodeList = [];
+  }
+
+  cleanupUnmounted() {
+    for (const [key, store] of this.stores) {
+      if (this.activeStores.has(key)) continue;
+      for (const slot of store.effects) {
+        if (slot && slot.mounted && typeof slot.cleanup === "function") {
+          try { slot.cleanup(); } catch { /* 清理失败不影响测试推进 */ }
+        }
+      }
+      this.stores.delete(key);
+    }
+  }
+
   build(View) {
     this.pending = [];
+    this.activeStores = new Set();
     const tree = this.renderNode(this.react.createElement(View, {}), "root");
+    this.cleanupUnmounted();
     this.root = tree;
     this.nodeList = [];
     this.collect(tree, this.nodeList);
@@ -341,21 +388,55 @@ class Renderer {
 // ── 测试 harness ─────────────────────────────────────────────
 function clone(value) { return JSON.parse(JSON.stringify(value)); }
 
+class MemoryStorage {
+  constructor() {
+    this.values = new Map();
+  }
+  get length() { return this.values.size; }
+  key(index) { return [...this.values.keys()][index] ?? null; }
+  getItem(key) {
+    key = String(key);
+    return this.values.has(key) ? this.values.get(key) : null;
+  }
+  setItem(key, value) { this.values.set(String(key), String(value)); }
+  removeItem(key) { this.values.delete(String(key)); }
+  clear() { this.values.clear(); }
+}
+
 function createHarness(options = {}) {
   const fixtures = buildFixtures();
   const state = { generation: "gen-1" };
   const fetches = [];
+  const copiedText = [];
+  const scheduledTimers = [];
+  const pollTimers = [];
+  let clock = 0;
   let inflight = 0;
   let customResponder = null;
+  let selectedText = "";
   let renderer = null;
   let respond = null;
   let View = null;
+  const storage = new MemoryStorage();
+  if (options.storageError) {
+    const fail = () => {
+      throw options.storageError instanceof Error ? options.storageError : new Error(String(options.storageError));
+    };
+    storage.getItem = fail;
+    storage.setItem = fail;
+    storage.removeItem = fail;
+    storage.clear = fail;
+  }
 
   const self = {
     fixtures,
     data: fixtures,
     state,
     fetches,
+    copiedText,
+    scheduledTimers,
+    pollTimers,
+    storage,
     get inflight() { return inflight; },
     panelWidth: options.panelWidth || 844,
   };
@@ -414,11 +495,16 @@ function createHarness(options = {}) {
       .sort((a, b) => (b.total - a.total) || String(a.id).localeCompare(String(b.id)));
     const page = all.slice(offset, offset + 50);
     const nextOffset = offset + 50 < all.length ? offset + 50 : null;
+    const titles = {};
+    for (const row of page) {
+      if (SESSION_TITLES[row.id]) titles[row.id] = SESSION_TITLES[row.id];
+    }
     return {
       ok: true,
       generation: gen,
       sessions: page.map((row) => ({ ...row, projectKey: key })),
       nextOffset,
+      titles,
     };
   }
 
@@ -427,6 +513,29 @@ function createHarness(options = {}) {
     if (req.path === "/api/usage-stats") return { status: 200, body: summaryBody(state.generation) };
     if (req.path === "/api/usage-stats/detail") return { status: 200, body: projectsBody(req) };
     if (req.path === "/api/usage-stats/detail/sessions") return { status: 200, body: sessionsBody(req) };
+    if (req.path === "/api/usage-stats/insights") {
+      const generation = req.params.get("generation");
+      const view = req.params.get("view");
+      if (view === "projects") return { status: 200, body: projectsBody(req) };
+      const query = (req.params.get("q") || "").toLowerCase();
+      if (view === "models") {
+        const models = fixtures.models.filter((id) => id.includes(query)).map((id, index) => ({
+          key: id, label: id, total: 950 - index * 100, sessionCount: 1,
+          input: 700 - index * 100, output: 250, cacheRead: 0, cacheWrite: 0,
+        }));
+        return { status: 200, body: { ok: true, generation, models } };
+      }
+      if (view === "sessions") {
+        const ranked = fixtures.projects.flatMap((project) => fixtures.sessions[project.key].map((row) => ({
+          ...row, key: "id:" + row.id, projectKey: project.key, cwd: project.cwd,
+        }))).filter((row) => [row.id, row.label, row.cwd].join("\n").toLowerCase().includes(query))
+          .sort((a, b) => b.total - a.total || a.id.localeCompare(b.id));
+        const offset = Number(req.params.get("offset")) || 0;
+        const sessions = ranked.slice(offset, offset + 5);
+        const titles = Object.fromEntries(sessions.filter((s) => SESSION_TITLES[s.id]).map((s) => [s.id, SESSION_TITLES[s.id]]));
+        return { status: 200, body: { ok: true, generation, sessions, titles, nextOffset: offset + 5 < ranked.length ? offset + 5 : null } };
+      }
+    }
     return { status: 404, body: { ok: false, error: "unknown path " + req.path } };
   }
 
@@ -465,16 +574,56 @@ function createHarness(options = {}) {
       addEventListener() {}, removeEventListener() {},
     },
     document: {
-      createElement: () => ({ dataset: {}, remove() {}, setAttribute() {}, select() {} }),
+      createElement: () => ({
+        dataset: {}, style: {}, value: "", remove() {}, setAttribute() {},
+        select() { selectedText = this.value; },
+      }),
+      execCommand: (command) => {
+        if (command !== "copy" || options.copyFallbackResult === false) return false;
+        copiedText.push(selectedText);
+        return true;
+      },
       head: { appendChild() {} },
       body: { appendChild() {}, removeChild() {} },
     },
     fetch: fetchImpl,
-    setTimeout: (fn, ms) => setTimeout(fn, ms),
-    clearTimeout: (id) => clearTimeout(id),
+    AbortController,
+    URLSearchParams,
+    localStorage: storage,
+    setTimeout: (fn, ms) => {
+      // 轮询使用虚拟时钟：测试无需真等 1200ms，也不会在断言旧快照时偷偷推进到新一代。
+      if (ms === 1200) {
+        const timer = { id: pollTimers.length + 1, ms, fn, due: clock + ms, cancelled: false };
+        pollTimers.push(timer);
+        scheduledTimers.push(timer);
+        return timer.id;
+      }
+      const id = setTimeout(fn, ms);
+      scheduledTimers.push({ id, ms });
+      return id;
+    },
+    clearTimeout: (id) => {
+      const timer = pollTimers.find((item) => item.id === id);
+      if (timer) { timer.cancelled = true; return; }
+      clearTimeout(id);
+    },
     requestAnimationFrame: (fn) => fn(),
     ResizeObserver: class { constructor(cb) { this.cb = cb; } observe() { this.cb(); } disconnect() {} },
-    navigator: {},
+    navigator: {
+      clipboard: options.clipboardAvailable === false ? undefined : {
+        writeText: async (text) => {
+          if (typeof options.clipboardWriteText === "function") {
+            await options.clipboardWriteText(text);
+            copiedText.push(text);
+            return;
+          }
+          if (options.clipboardError) {
+            throw options.clipboardError instanceof Error ? options.clipboardError : new Error(String(options.clipboardError));
+          }
+          copiedText.push(text);
+        },
+      },
+    },
     console,
   };
   sandbox.globalThis = sandbox;
@@ -505,6 +654,10 @@ function createHarness(options = {}) {
   }
 
   async function flush(maxPasses = 40) {
+    if (renderer.unmounted) {
+      await settle();
+      return self;
+    }
     for (let pass = 0; pass < maxPasses; pass++) {
       renderer.dirty = false;
       renderer.build(View);
@@ -529,6 +682,14 @@ function createHarness(options = {}) {
       return partial[0];
     }
     return null;
+  }
+
+  function resolveEventTarget(target, eventName) {
+    const anchor = resolveClickable(target);
+    if (!anchor) return null;
+    if (typeof anchor.props[eventName] === "function") return anchor;
+    return renderer.nodeList.find((node) =>
+      typeof node.props[eventName] === "function" && self.findIn(node, (child) => child === anchor)) || null;
   }
 
   Object.assign(self, {
@@ -586,12 +747,54 @@ function createHarness(options = {}) {
     resetResponder() { customResponder = null; respond = (req) => defaultResponder(req); return self; },
     setGeneration(generation) { state.generation = generation; return self; },
     async mount() { await flush(); return self; },
+    unmount() { renderer.unmount(); },
+    async advanceTime(ms) {
+      clock += Math.max(0, Number(ms) || 0);
+      const due = pollTimers.filter((timer) => !timer.cancelled && timer.due <= clock).sort((a, b) => a.due - b.due);
+      for (const timer of due) {
+        if (timer.cancelled || timer.due > clock) continue;
+        timer.cancelled = true;
+        timer.fn();
+      }
+      await flush();
+      return self;
+    },
     flush,
     async click(target) {
       const node = resolveClickable(target);
       if (!node) throw new Error("未找到可点击的「" + target + "」");
       if (typeof node.props.onClick !== "function") throw new Error("「" + target + "」没有 onClick");
       node.props.onClick({ preventDefault() {}, stopPropagation() {}, currentTarget: node, target: node });
+      await flush();
+      return self;
+    },
+    async hover(target) {
+      const node = resolveEventTarget(target, "onMouseEnter");
+      if (!node) throw new Error("未找到可悬停的「" + target + "」");
+      node.props.onMouseEnter({ preventDefault() {}, stopPropagation() {}, currentTarget: node, target: node });
+      await flush();
+      return self;
+    },
+    async leave(target) {
+      const node = resolveEventTarget(target, "onMouseLeave");
+      if (!node) throw new Error("未找到可离开的「" + target + "」");
+      node.props.onMouseLeave({ preventDefault() {}, stopPropagation() {}, currentTarget: node, target: node });
+      await flush();
+      return self;
+    },
+    async focus(target) {
+      const node = resolveClickable(target);
+      if (!node) throw new Error("未找到可聚焦的「" + target + "」");
+      if (typeof node.props.onFocus !== "function") throw new Error("「" + target + "」没有 onFocus");
+      node.props.onFocus({ preventDefault() {}, stopPropagation() {}, currentTarget: node, target: node });
+      await flush();
+      return self;
+    },
+    async blur(target) {
+      const node = resolveClickable(target);
+      if (!node) throw new Error("未找到可失焦的「" + target + "」");
+      if (typeof node.props.onBlur !== "function") throw new Error("「" + target + "」没有 onBlur");
+      node.props.onBlur({ preventDefault() {}, stopPropagation() {}, currentTarget: node, target: node });
       await flush();
       return self;
     },
@@ -616,6 +819,8 @@ function createHarness(options = {}) {
 
   Object.defineProperty(self, "root", { get: () => renderer.root });
   Object.defineProperty(self, "nodeList", { get: () => renderer.nodeList });
+  Object.defineProperty(self, "unmounted", { get: () => renderer.unmounted });
+  Object.defineProperty(self, "postUnmountStateUpdates", { get: () => renderer.postUnmountStateUpdates });
 
   return self;
 }

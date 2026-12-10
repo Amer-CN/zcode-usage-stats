@@ -1,0 +1,89 @@
+.original-scale-study[data-model="claude"][data-display-tier="N"] .ur-art-window {
+  border-color: #c3c9cd55;
+  box-shadow: none;
+}
+.original-scale-study[data-model="claude"][data-display-tier="R"] .ur-art-window {
+  border-color: #a9c8ff70;
+  box-shadow: 0 0 12px #4f8cff1a;
+}
+.original-scale-study[data-model="claude"][data-display-tier="SR"] .ur-art-window {
+  border-color: #b9b4ff70;
+  box-shadow: 0 0 12px #8f7bff1a;
+}
+.original-scale-study[data-model="claude"][data-display-tier="SSR"] .ur-art-window {
+  border-color: #ecca8a78;
+  box-shadow: 0 0 12px #f0c6751a;
+}
+.original-scale-study[data-model="claude"][data-display-tier="UR"] .ur-art-window {
+  border-color: #c8e7f080;
+  box-shadow: 0 0 12px #72cbe51c;
+}
+.original-scale-study[data-model="claude"][data-display-tier="SSR"] .manuscript-world::before {
+  content: "";
+  position: absolute;
+  inset: -45%;
+  background: repeating-conic-gradient(from calc(var(--edge)*.35) at 52% 44%, #ffe7b014 0 4deg, #0000 4deg 14deg);
+  mix-blend-mode: screen;
+  opacity: calc(.2 + var(--distance)*.45);
+}
+.original-scale-study[data-model="claude"] {
+  --folio-metal: #f9d4a8;
+  --folio-metal-accent: #d5b9e6;
+  --folio-specular: #fff2dbeb;
+  --folio-specular-echo: #fff5e8b3;
+}
+.original-scale-study[data-model="claude"][data-display-tier="R"] {
+  --folio-metal: #cfeaff;
+  --folio-metal-accent: #8ab6ed;
+  --folio-specular: #eaf3ffeb;
+  --folio-specular-echo: #eaf3ffb3;
+}
+.original-scale-study[data-model="claude"][data-display-tier="SR"] {
+  --folio-metal: #d9c8ff;
+  --folio-metal-accent: #9de5f1;
+  --folio-specular: #eef0ffeb;
+  --folio-specular-echo: #eef0ffb3;
+}
+.original-scale-study[data-model="claude"][data-display-tier="N"] .folio-stamp {
+  background: var(--folio-light);
+  opacity: .22;
+  filter: none;
+}
+.original-scale-study[data-model="claude"][data-display-tier="N"] .archive-logo {
+  background: var(--folio-light);
+}
+.original-scale-study[data-model="claude"][data-display-tier="N"] .folio-clawd {
+  filter: grayscale(1);
+}
+.original-scale-study[data-model="claude"][data-display-tier="SSR"] .folio-stamp {
+  background: var(--folio-light);
+  opacity: .32;
+  filter: none;
+}
+.original-scale-study[data-model="claude"]:is([data-display-tier="R"], [data-display-tier="SR"], [data-display-tier="UR"]) .folio-stamp {
+  background: linear-gradient(132deg, color-mix(in srgb, var(--folio-light) 30%, transparent) 0 34%, color-mix(in srgb, var(--folio-metal) 85%, transparent) 43%, var(--folio-specular) 47%, color-mix(in srgb, var(--folio-mid) 65%, transparent) 51%, color-mix(in srgb, var(--folio-metal-accent) 40%, transparent) 62%, color-mix(in srgb, var(--folio-light) 32%, transparent) 100%) calc(50% - var(--px)*140%) calc(50% - var(--py)*110%)/230% 230%;
+  mix-blend-mode: screen;
+  opacity: calc(.30 + var(--distance)*.32);
+  filter: drop-shadow(-2px 3px 0 #12121d80) drop-shadow(0 0 3px color-mix(in srgb, var(--folio-light) 18%, transparent));
+}
+.original-scale-study[data-model="claude"]:is([data-display-tier="R"], [data-display-tier="SR"], [data-display-tier="UR"]) .folio-stamp::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(145deg, transparent 34%, color-mix(in srgb, var(--folio-metal-accent) 50%, transparent) 43%, var(--folio-specular-echo) 48%, transparent 54%) calc(50% - var(--px)*180%) calc(50% - var(--py)*140%)/250% 250%;
+  transform: translate(-4px, -4px);
+  opacity: calc(.42 + var(--distance)*.22);
+}
+.original-scale-study[data-model="claude"] .folio-room-press {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(113deg, transparent 26%, color-mix(in srgb, var(--folio-light) 25%, transparent) 39%, var(--folio-metal) 47%, var(--folio-metal-accent) 50%, transparent 57%) calc(50% - var(--px)*105%) calc(50% - var(--py)*78%)/225% 225%;
+  mask-image: url("claude-reading-room-mask.svg");
+  mask-position: 0 0;
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+  mix-blend-mode: screen;
+  opacity: calc(.16 + var(--distance)*.26);
+  filter: drop-shadow(-1px 1px 0 #10132399) drop-shadow(0 0 2px color-mix(in srgb, var(--folio-light) 18%, transparent));
+}

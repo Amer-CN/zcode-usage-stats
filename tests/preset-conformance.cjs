@@ -18,28 +18,15 @@ function dist(a, b) {
   const [r1, g1, b1] = p(a), [r2, g2, b2] = p(b);
   return Math.sqrt((r1 - r2) ** 2 + (g1 - g2) ** 2 + (b1 - b2) ** 2);
 }
-// 直接按 CSS 声明行解析，避免多层正则转义
-function varsOf(blockRe) {
-  const blk = blockRe.exec(css);
-  if (!blk) return null;
-  const out = {};
-  const lineRe = /--([cq])(\d)\s*:\s*(#[0-9A-Fa-f]{6})/g;
-  let m;
-  while ((m = lineRe.exec(blk[1])) !== null) {
-    const key = (m[1] === 'c' ? 'cat' : 'q') + m[2];
-    if (!out[key]) out[key] = m[3];
-  }
-  return out;
-}
-const LIGHT_BLOCK = /\.ust-root\s*\{([^}]*)\}/;
-const DARK_BLOCK = /body\[data-ds-dark-theme\]\s*\.ust-root\s*\{([^}]*)\}/;
-const L = varsOf(LIGHT_BLOCK), D = varsOf(DARK_BLOCK);
-const pick = (v, pre, n) => { const a = []; for (let i = 1; i <= n; i++) { const k = pre + i; if (v && v[k]) a.push(v[k]); } return a; };
-const catsOf = (v) => { const a = []; for (let i = 0; i < 6; i++) { if (v && v['cat' + i]) a.push(v['cat' + i]); } return a; };
+// 令牌与对比度门禁共用同一个解析器：图表底色取实际的 --card（含 DSH 宿主变量回退值）。
+const { themeTokens } = require('./theme-tokens.cjs');
+const { light: L, dark: D } = themeTokens(css);
+const pick = (v, pre, n) => { const a = []; for (let i = 1; i <= n; i++) { if (v[pre + i]) a.push(v[pre + i]); } return a; };
+const catsOf = (v) => { const a = []; for (let i = 0; i < 6; i++) { if (v['c' + i]) a.push(v['c' + i]); } return a; };
 
 const THEMES = [
-  { name: '浅色', bg: '#FFFFFF', cats: catsOf(L), ramp: pick(L, 'q', 4), rampDarkerAtEnd: true },
-  { name: '深色', bg: '#171614', cats: catsOf(D), ramp: pick(D, 'q', 4), rampDarkerAtEnd: false },
+  { name: '浅色', bg: L.card, cats: catsOf(L), ramp: pick(L, 'q', 4), rampDarkerAtEnd: true },
+  { name: '深色', bg: D.card, cats: catsOf(D), ramp: pick(D, 'q', 4), rampDarkerAtEnd: false },
 ];
 let bad = 0;
 const chk = (ok, msg) => { if (!ok) bad++; console.log('  ' + (ok ? 'PASS' : 'FAIL') + ' ' + msg); };
@@ -62,8 +49,8 @@ for (const T of THEMES) {
     chk(ratio(deep, T.bg) >= 3, T.name + ' 序数最深档 ' + deep + ' 对比 ' + ratio(deep, T.bg).toFixed(2) + ':1 >=3');
   }
 }
-const hair = /ust-hair[^}]*stroke-width:\s*([\d.]+)/.exec(css);
-chk(!!hair && parseFloat(hair[1]) >= 2.7, 'INK_BOOST 折线 >=2.7px（x1.8）' + (hair ? hair[1] + 'px' : '缺失'));
+const seg = /\.ust-bar-seg\s*\{([^}]*)\}/.exec(css);
+chk(!!seg && /stroke:\s*var\(--card\)/.test(seg[1]), '堆叠柱段之间以卡片底色描边分隔');
 const tick = /ust-tick[^}]*stroke-width:\s*([\d.]+)/.exec(css);
 chk(!!tick && parseFloat(tick[1]) >= 3.6, 'INK_BOOST 刻度 >=3.6px（x1.8）' + (tick ? tick[1] + 'px' : '缺失'));
 chk(/ust-model-name/.test(body) && /ust-legend-item/.test(body), '颜色不单独承载信息：图例与模型列表均带模型名');

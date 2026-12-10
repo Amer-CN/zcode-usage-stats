@@ -3,3 +3,4 @@ node_modules/
 .DS_Store
 build/client.new.js
 tests/preview-*.html
+tests/album-preview*.png

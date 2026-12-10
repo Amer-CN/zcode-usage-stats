@@ -1,4 +1,5 @@
 /* 用真实容器宽度渲染，模拟 DSH 的整页面板（0.2.0 起在左侧栏 → main，宽度按窗口算） */
+const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -11,6 +12,7 @@ const WIDTH = Number(process.env.W || 410);
 const PANEL_W = contentWidth(WIDTH);
 const HEIGHT = Number(process.env.H || 900);
 const THEME = process.env.THEME || 'dark';
+const RANGE_STORAGE_KEY = 'zcode-usage-stats:range:v1';
 
 function storeOf(t) { let s = STORES.get(t); if (!s) { s = { slots: [], effects: [] }; STORES.set(t, s); } return s; }
 function makeReact() {
@@ -30,7 +32,7 @@ function makeReact() {
     },
     useMemo(fn) { cur.idx++; return fn(); },
     useCallback(fn) { cur.idx++; return fn; },
-    useRef() { const i = cur.idx++, s = cur.s; if (!s.slots[i]) s.slots[i] = { v: { current: { getBoundingClientRect: () => ({ width: PANEL_W, height: 300 }) } } }; return s.slots[i].v; },
+    useRef(init) { const i = cur.idx++, s = cur.s; if (!s.slots[i]) s.slots[i] = { v: { current: init } }; return s.slots[i].v; },
     useEffect(fn) { cur.idx++; cur.s.effects.push(fn); },
     __cur: cur,
   };
@@ -110,6 +112,16 @@ const VERSION_INFO = {
 function loadPlugin() {
   const src = fs.readFileSync(path.join(ROOT, 'build', 'client.new.js'), 'utf8');
   let cap = null;
+  // 静态预览固定恢复多日窗口：生产端空存储默认 today，几何夹具需要最近 30 天的数据。
+  const values = new Map([[RANGE_STORAGE_KEY, JSON.stringify({ id: 'last30' })]]);
+  const localStorage = {
+    get length() { return values.size; },
+    key(index) { return [...values.keys()][index] ?? null; },
+    getItem(key) { key = String(key); return values.has(key) ? values.get(key) : null; },
+    setItem(key, value) { values.set(String(key), String(value)); },
+    removeItem(key) { values.delete(String(key)); },
+    clear() { values.clear(); },
+  };
   const sandbox = {
     window: { __ModuleLoader__: { load: (d) => { cap = d; } }, innerWidth: 1400, innerHeight: 900, addEventListener() {}, removeEventListener() {} },
     document: { createElement: () => ({ dataset: {}, remove() {} }), head: { appendChild() {} } },
@@ -117,9 +129,11 @@ function loadPlugin() {
       if (String(url).indexOf('/version') >= 0) return { ok: true, json: async () => VERSION_INFO };
       return { ok: true, json: async () => CACHE };
     },
+    localStorage,
     requestAnimationFrame: (fn) => fn(),
     ResizeObserver: class { constructor(cb) { this.cb = cb; } observe() { this.cb(); } disconnect() {} },
     Math, Date, Number, String, Array, Object, Map, Set, JSON, console, isNaN, parseInt, parseFloat, Symbol, Boolean, Error,
+    AbortController, URLSearchParams,
   };
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
@@ -142,8 +156,12 @@ function ser(node, out, react) {
   }
   if (node.type === FRAG) { ser(node.children, out, react); return; }
   const tag = node.type, attrs = [];
+  const ref = node.props && node.props.ref;
+  if (ref && typeof ref === 'object' && ref.current === null) {
+    ref.current = { getBoundingClientRect: () => ({ width: PANEL_W, height: 300 }), scrollLeft: 0, scrollWidth: 0 };
+  }
   for (const [k, v] of Object.entries(node.props || {})) {
-    if (k === 'children' || k === 'key') continue;
+    if (k === 'children' || k === 'key' || k === 'ref') continue;
     if (typeof v === 'function') continue;
     if (v === null || v === undefined || v === false) continue;
     if (k === 'style' && typeof v === 'object') { attrs.push('style="' + Object.entries(v).map(([a, b]) => a.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()) + ':' + b).join(';') + '"'); continue; }
@@ -181,6 +199,8 @@ ${css}</style></head><body${bodyAttr}><div id="frame">${html.join('')}</div></bo
   const out = path.join(__dirname, 'preview-' + THEME + '-' + WIDTH + '.html');
   fs.writeFileSync(out, page, 'utf8');
   const s = html.join('');
+  assert.ok(/<(?:span|button)[^>]*class="ust-tab active"[^>]*>近 30 天<\/(?:span|button)>/.test(s),
+    '静态预览必须从 localStorage 恢复最近 30 天，避免 today 回退破坏多日几何夹具');
   const nan = (s.match(/NaN/g) || []).length;
   console.log('W=' + WIDTH, 'bytes=' + page.length, 'NaN=' + nan,
     '| circle=' + (s.match(/<circle/g) || []).length,

@@ -1,0 +1,27 @@
+/* A neutral cut edge carries the form; iridescence is a local optical film.
+ * The foreground foot is card structure, with a return to the rear frame. */
+.silver-study{--art-clip:inset(0 0 154px 0)}
+.silver-study .card-stock{background:linear-gradient(145deg,#0a1c2d,#123a4c 57%,#071a2b);box-shadow:0 16px 28px #0006,0 4px 7px #0007,inset .7px .7px .6px #adc4c64d,inset -1px -1px .7px #020b15c9}
+.silver-study .background-plane>.layer-slice .card-stock{background:#4a646e}
+.silver-study .frame-plane::before{content:none}
+.silver-cut,.silver-inner,.silver-iris{position:absolute;display:block;pointer-events:none}
+.silver-cut,.silver-iris{inset:2px;border:1.15px solid transparent;border-radius:15px;mask:linear-gradient(#fff 0 0) padding-box,linear-gradient(#fff 0 0);-webkit-mask:linear-gradient(#fff 0 0) padding-box,linear-gradient(#fff 0 0);mask-composite:exclude;-webkit-mask-composite:xor}
+.silver-cut{background:linear-gradient(calc(132deg + var(--px)*18deg),#dbe6e1 0%,#758f96 21%,#b5c7c6 43%,#e3e8dd 59%,#546f7b 81%,#a7bcbc 100%) border-box}
+.silver-inner{inset:9px;border:.65px solid #aac1c066;border-radius:8px;box-shadow:inset .5px .5px .5px #071a2b80}
+.silver-iris{background:conic-gradient(from calc(var(--edge) - 12deg),#fff0 0deg 36deg,#b7ddd800 37deg,#b7ddd8cc 43deg,#f1e3bddd 49deg,#ddbdc8b8 54deg,#bdd9d5cc 60deg,#bdd9d500 69deg,#fff0 70deg 215deg,#a5d4d900 216deg,#a5d4d9bb 224deg,#d6c1c5aa 232deg,#d9e1c8bb 240deg,#c0d3df00 250deg,#fff0 251deg 360deg) border-box;opacity:calc(var(--distance)*.8);mix-blend-mode:screen;filter:saturate(.65)}
+.silver-study .archive-brand{left:26px;right:auto;top:24px;flex-direction:row;align-items:center;gap:6px}
+.silver-study .archive-logo{width:18px;height:14px}
+.silver-study .archive-brand>span:last-child{font-size:14px}
+.silver-study .archive-name{left:27px;right:auto;top:57px;writing-mode:horizontal-tb;font-size:40px;line-height:1.1;letter-spacing:.05em;text-shadow:0 1px 3px #021426,0 -.35px 0 #021426}
+.silver-study .archive-grade{top:25px;right:24px;gap:0}
+.silver-study .archive-grade b{font-size:31px}
+.silver-study .archive-reading{top:407px;border:0;padding-top:0}
+.silver-ledge-face{position:absolute;left:9px;right:9px;top:393px;height:68px;display:block;overflow:hidden;background:linear-gradient(180deg,#133447,#0b273b 36%,#0a2336);box-shadow:0 -2.5px 3px #020c1838;pointer-events:none}
+.silver-ledge-face::before{content:"";position:absolute;inset:4px 0 0;background:#b5d3d5;mask:var(--model-mark,none) 14px 7px/132px 115px repeat;opacity:.035;pointer-events:none}
+.silver-ledge-lip{position:absolute;left:0;right:0;top:0;height:3px;display:block;background:linear-gradient(180deg,#b8cdca9e,#5777818c 37%,#0a1e2f 100%);pointer-events:none}
+.silver-return-axis{position:absolute;inset:0;display:block;transform:scaleZ(var(--depth-scale));transform-style:preserve-3d;pointer-events:none}
+.silver-ledge-return{position:absolute;left:9px;right:9px;top:461px;height:21.540659px;display:block;transform-origin:50% 0;transform:rotateX(-68.198591deg);background:linear-gradient(180deg,#0a2336,#071a2b 82%,#7e9a9c9c 96%,#071a2b);pointer-events:none}
+.scene.is-flat .silver-return-axis{transform:none}
+.scene.is-flat .silver-ledge-return{height:8px;transform:none}
+.silver-study .card-controller:focus-visible{outline-offset:9px}
+.archive-footer .previous-study{display:inline-block;margin-top:3px}
