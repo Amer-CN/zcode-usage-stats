@@ -70,5 +70,5 @@
 - [x] 用 `node build/assemble.cjs` 生成客户端并更新 `lib/client.js`；只接受与真源对应的生成差异。
 - [x] 运行 `node build/cards/check.cjs`、`node tests/cards-client-sync.cjs`、三个新回归、`npm test` 和 `SKIP_BROWSER=1 bash tests/acceptance.sh`。
 - [x] 检查 diff，真实统计口径、持久化 schema、卡面 reference 不得改动；根部署工作区与基线比较内容不变。
-- [ ] 独立审阅完整差异，修复确认的阻塞项并补充回归；记录当前测试边界和仍待审 TLA 项。
-- [ ] 向用户汇报隔离分支结果；本设计不授权合并、部署或发版。
+- [x] 独立审阅完整差异，修复确认的阻塞项并补充回归；记录当前测试边界和仍待审 TLA 项。无 Critical/Important；1 项 Minor 按流程记录待办，见 `docs/tla-stability-verification.md`。
+- [x] 向用户汇报隔离分支结果；本设计不授权合并、部署或发版。
