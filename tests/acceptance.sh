@@ -35,6 +35,8 @@ node tests/tier-viewer.cjs >/dev/null 2>&1; chk $? "历史卡面查看器 / 已�
 echo "=== 6. 侧栏入口与更新检查契约 ==="
 node tests/slots.cjs >/dev/null 2>&1; chk $? "侧栏入口 / main 整页 / 不再占用设置页"
 node tests/version-core.cjs >/dev/null 2>&1; chk $? "版本比较与更新判定"
+node tests/version-cache-race.cjs; chk $? "版本缓存并发初始化 / 坏缓存与网络失败"
+node tests/update-bar-copy.cjs; chk $? "更新指令复制反馈 / 最新请求 / 卸载保护"
 
 echo "=== 7. 整页渲染（版本号 / 更新条 / 宽屏环图）==="
 W=1280 node tests/harness.cjs >/dev/null 2>&1
@@ -51,6 +53,7 @@ echo "=== 8. 纯函数口径与下钻交互 ==="
 node tests/usage-core.cjs >/dev/null 2>&1; chk $? "纯函数 usage-core（解析 / 账本 / 迁移 / 分页）"
 node tests/drilldown-ui.cjs >/dev/null 2>&1; chk $? "模型下钻 / 四桶 / 分页 / 快照与逐级返回"
 node tests/session-title-core.cjs >/dev/null 2>&1; chk $? "宿主会话标题提取 / 回退 / 安全路径 / 去重 / 容错"
+node tests/scan-stability.cjs; chk $? "目录发现失败保留 / 恢复 / 无快照扫描冷却"
 
 echo "=== 9. Token 显示格式 ==="
 node tests/token-format.cjs >/dev/null 2>&1; chk $? "紧凑 Token 格式与显示调用点审计"
