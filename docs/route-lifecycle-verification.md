@@ -24,7 +24,7 @@
 - cards-host、model-mapping-host、version-cache-race、scan-stability：PASS。
 - atomic-write、card-runtime-lifecycle、tier-viewer-focus：PASS。
 - 基线与修复均验证素材只读检查；不改变前端生成物。构建造成的 SVG 行尾变化需先确认无内容差异再恢复。
-- 独立代码复审结论在交付前补齐。
+- 独立只读复审范围 `2d9bbb1..5195d1a` 未发现 Critical、Important 或 Minor 代码问题，可以推送/合并。审阅者独立复跑了 Node effect harness 和已安装 Cordis 真实 Context 两种模式，均为 2/2 PASS；未复跑完整 acceptance，也未操作运行中的 DSH。
 
 ## 首次切换与验证边界
 
