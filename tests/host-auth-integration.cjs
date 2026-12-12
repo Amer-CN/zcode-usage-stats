@@ -7,8 +7,11 @@ const { randomUUID } = require('node:crypto');
 const { createFixture } = require('./helpers/auth-fixture.cjs');
 
 async function main() {
-  assert.ok(process.env.DSH_TEST_NODE_MODULES, 'DSH_TEST_NODE_MODULES points at the installed DSH node_modules');
-  const installed = (name) => require(path.join(process.env.DSH_TEST_NODE_MODULES, '@deepseek-ai', name));
+  const anchor = process.env.DSH_TEST_INSTALL_DIR;
+  assert.ok(anchor || process.env.DSH_TEST_NODE_MODULES, 'DSH_TEST_INSTALL_DIR points at the installed DSH package');
+  const installed = (name) => anchor
+    ? require(require.resolve('@deepseek-ai/' + name, { paths: [anchor] }))
+    : require(path.join(process.env.DSH_TEST_NODE_MODULES, '@deepseek-ai', name));
   const { Context } = installed('cordis');
   const { WebServer } = installed('dsh-host-webserver');
   const connection = installed('dsh-client-connection');
