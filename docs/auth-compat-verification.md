@@ -19,6 +19,7 @@
 - host-auth-integration 使用 DSH 自带 Electron ASAR-aware Node、安装版 WebServer/Connection、Cordis Context、临时 snapshot/cache/profile、自有随机临时凭据和本地 loopback HTTP server。修复前合法 owner summary 为 503；修复后 owner 对 stats/version/detail/asset 能到达预期 handler 状态；匿名为401、外部 Origin/Host 为403、认证非 owner为403、撤销 peer后401；route unload后404；写入仍先执行原 JSON content-type guard。
 - `SKIP_BROWSER=1 bash tests/acceptance.sh`：48 PASS / 0 FAIL。
 - `npm test` / host-scan、atomic-write、卡册 host、模型映射 host、版本缓存竞态、目录 partial/cooldown、路由生命周期通过。
+- 独立复审对 `9a5c2f1..1867b69` 未发现 Critical/Important/Minor；复审独立复跑 auth-compat 4/4、安装版 HTTP 集成、host-scan、cards-host、model-mapping-host、atomic-write 和 route-lifecycle 2/2 均 PASS。复审指出：安装版集成凭据由自有合成 Provider 提供，未演练真实用户 Token 登录；revoked 测试在插件卸载后的 Connection 栅栏上验证，插件自身 Peer 撤销检查另由兼容回归覆盖。二者是测试边界，不构成已知缺陷。
 - 全流程只读素材/client同步PASS。完整真实 UI 未在此隔离验收中运行。
 - 不导入 profile 私有 Cookie/Token、不读真实会话/卡册 JSON、不触碰当前 Host、不重启/热加载。
 
