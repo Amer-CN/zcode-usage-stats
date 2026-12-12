@@ -119,7 +119,7 @@ GET /api/usage-stats/version ──► GitHub tags（6 小时缓存；离线/限
 | **排版** | 整页布局（`.ust-page` 最大 1240px）：指标一行六格、热力图整幅、环图与模型清单左右并排；固定 px 字阶 + 4 的倍数间距阶梯；图表按 ResizeObserver 实测容器宽度 1:1 出图，不做等比缩放，字号真实可读 |
 | **命中区** | 视觉元素不绑事件：热力图逐格透明矩形、刻度环整圈扇形 path，悬停不闪烁 |
 | **服务端** | 直接读取会话日志并逐帧解压 zstd（Electron 自带 zstd 只解第一帧，故自行切帧）；按文件 size+mtime 增量，冷扫描 20–30s、增量刷新 <2s；账本落盘（`usage-stats-state.json`，按稳定会话 ID 记账）+ 不可变发布快照（`usage-stats-snapshot.json`，schema 1 + generation），SWR 过期后台刷新，明细只读同一个已发布代次 |
-| **安全** | `/api/usage-stats`、`/api/usage-stats/detail`、`/api/usage-stats/detail/sessions` 与 `/api/usage-stats/version` 都自行通过宿主 `connection.requestRejection` 信任栅栏鉴权 |
+| **安全** | 统计、卡册与素材路由显式 `auth: required`，当前 DSH 在 handler 前检查 Host/Origin 和凭据，插件只接受已准入且未撤销的 owner Peer；较早宿主无 Peer 时才使用 `connection.requestRejection` 兼容栅栏，缺少认证能力仍拒绝 |
 
 ## 🔢 数据口径
 
@@ -180,7 +180,7 @@ zcode-usage-stats/
 │   ├── panel.css         # 前端真源：样式与配色变量
 │   └── assemble.cjs      # 合成脚本：body.js + panel.css → client.new.js
 ├── tests/
-│   ├── acceptance.sh     # 验收门禁：30 项检查（一条命令跑完）
+│   ├── acceptance.sh     # 合成验收及可用安装版兼容门禁（数量以输出为准）
 │   ├── token-format.cjs  # 紧凑 Token 格式边界与显示调用点审计
 │   ├── session-title-core.cjs # 宿主标题提取 / 回退 / 安全路径 / 去重 / 容错
 │   ├── harness.cjs       # 渲染挂具：按窗口宽度渲染出预览 HTML（默认合成数据）
@@ -221,7 +221,7 @@ cp build/client.new.js lib/client.js
 # 4. Token 显示格式：边界值、单位进位与调用点审计
 node tests/token-format.cjs
 
-# 5. 完整验收（配置本地 React 后 39 项必须全过）
+# 5. 合成验收；配置本地 React/浏览器后还会运行对应真实浏览器套件
 bash tests/acceptance.sh
 
 # 6. 纯函数口径：解析 / 账本 / 迁移 / 分页
@@ -232,9 +232,14 @@ node tests/drilldown-ui.cjs
 
 # 8. 宿主侧回归（Node 24 / Electron 运行时均可）
 node tests/host-scan.cjs
+
+# 9. DSH 升级/交付检查：强制实际安装版认证和路由生命周期测试
+# 从 DSH 启动的 shell 已提供 DSH_NODE_EXECUTABLE / DSH_INSTALL_DIR
+DSH_COMPAT_REQUIRED=1 npm run test:dsh-compat
 ```
 
 验收脚本会按窗口宽度（320 / 410 / 620 / 900 / 1280）渲染出预览 HTML（`tests/preview-*.html`）并跑几何断言、WCAG 对比度、色板合规、侧栏 / 更新契约，最后跑四个逻辑门禁：`usage-core`（解析、项目归一化、闭区间、迁移）、`drilldown-ui`（标题 / 复制、精确模型、搜索、四桶、分页、范围记忆、自动刷新与快照换代）、`session-title-core`（宿主标题提取、回退、安全路径、去重与容错）与 `token-format`（紧凑格式边界、单位进位及显示调用点审计）。
+认证兼容、扫描稳定性和路由生命周期回归也接入验收。`dsh-compat-gate.cjs` 会根据当前 DSH 的两项运行时变量，使用该安装的 WebServer/Connection 和真实 Cordis；它只操作自有临时 profile、合成快照与凭据，不连接正在使用的 Host。`SKIP_BROWSER=1` 不跳过此兼容检查。没有两项变量时普通验收明确输出 SKIP（不代表已验证兼容）；配置不完整/错误或任一子测试失败会使验收失败。升级/交付应设置 `DSH_COMPAT_REQUIRED=1`，缺少运行时也必须失败。PowerShell 中可先执行 `$env:DSH_COMPAT_REQUIRED='1'` 再运行 npm 命令。
 **默认使用内置合成数据**，所以同一个 commit 在任何机器上结果一致；要用真实数据复核，显式传
 `USAGE_CACHE=/path/to/usage-stats-cache.json bash tests/acceptance.sh`。
 

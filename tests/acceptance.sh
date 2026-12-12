@@ -56,6 +56,8 @@ node tests/session-title-core.cjs >/dev/null 2>&1; chk $? "宿主会话标题提
 node tests/scan-stability.cjs; chk $? "目录发现失败保留 / 恢复 / 无快照扫描冷却"
 node tests/host-route-lifecycle.cjs; chk $? "宿主路由卸载释放 / 重挂 / 注册失败清理"
 node tests/host-auth-compat.cjs; chk $? "新版Peer认证兼容 / owner权限 / 旧信任栅栏"
+node tests/dsh-compat-gate-regression.cjs; chk $? "安装版兼容门禁调度 / 缺失配置 / 失败传播"
+node tests/dsh-compat-gate.cjs; chk $? "安装版DSH认证与路由生命周期（无运行时显式跳过）"
 
 echo "=== 9. Token 显示格式 ==="
 node tests/token-format.cjs >/dev/null 2>&1; chk $? "紧凑 Token 格式与显示调用点审计"
