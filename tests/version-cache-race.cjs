@@ -81,7 +81,7 @@ async function main() {
   const entry = pathToFileURL(path.join(__dirname, '../lib/index.mjs')).href;
   const mod = await import(`${entry}?version-cache-race=${Date.now()}`);
   const routes = new Map();
-  mod.apply({ webServer: { register(route) { routes.set(route.path, route); } }, connection: { requestRejection() { return undefined; } } });
+  mod.apply({ effect(acquire) { return acquire(); }, webServer: { register(route) { routes.set(route.path, route); } }, connection: { requestRejection() { return undefined; } } });
   const route = routes.get('/api/usage-stats/version');
   assert.ok(route, 'version route is registered');
 
@@ -116,7 +116,7 @@ async function main() {
       readScenario = scenario; offline = networkFailure; diskReads = 0; fetches = 0;
       const freshModule = await import(`${entry}?version-${scenario}-${networkFailure}`);
       const fixtureRoutes = new Map();
-      freshModule.apply({ webServer: { register(item) { fixtureRoutes.set(item.path, item); } }, connection: { requestRejection() { return undefined; } } });
+      freshModule.apply({ effect(acquire) { return acquire(); }, webServer: { register(item) { fixtureRoutes.set(item.path, item); } }, connection: { requestRejection() { return undefined; } } });
       const fixtureRoute = fixtureRoutes.get('/api/usage-stats/version');
       const results = await timeout(Promise.all([request(fixtureRoute), request(fixtureRoute)]), `${scenario} cache request hung`);
       for (const result of results) {

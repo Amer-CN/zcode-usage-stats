@@ -24,7 +24,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   fs.writeFileSync(path.join(session, 'session.v4.jsonl'), events.map(JSON.stringify).join('\n') + '\n');
   const routes = new Map();
   const plugin = await import(pathToFileURL(path.join(root, 'lib/index.mjs')).href);
-  plugin.apply({ webServer: { register(route) { routes.set(route.path, route); } }, connection: { requestRejection() {} } });
+  plugin.apply({ effect(acquire) { return acquire(); }, webServer: { register(route) { routes.set(route.path, route); } }, connection: { requestRejection() {} } });
   execFileSync(process.execPath, [path.join(root, 'build/assemble.cjs')], { stdio: 'ignore' });
   const server = http.createServer(async (req, res) => {
     try {

@@ -41,7 +41,7 @@ let serial = 0;
 async function setup(rejection) {
   const routes = new Map();
   const mod = await import(pathToFileURL(path.join(__dirname, '../lib/index.mjs')).href + '?model-mapping=' + serial++);
-  mod.apply({ webServer: { register(route) { routes.set(route.path, route); } },
+  mod.apply({ effect(acquire) { return acquire(); }, webServer: { register(route) { routes.set(route.path, route); } },
     connection: { requestRejection() { return rejection; } } });
   return routes;
 }

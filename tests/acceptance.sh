@@ -54,6 +54,7 @@ node tests/usage-core.cjs >/dev/null 2>&1; chk $? "纯函数 usage-core（解析
 node tests/drilldown-ui.cjs >/dev/null 2>&1; chk $? "模型下钻 / 四桶 / 分页 / 快照与逐级返回"
 node tests/session-title-core.cjs >/dev/null 2>&1; chk $? "宿主会话标题提取 / 回退 / 安全路径 / 去重 / 容错"
 node tests/scan-stability.cjs; chk $? "目录发现失败保留 / 恢复 / 无快照扫描冷却"
+node tests/host-route-lifecycle.cjs; chk $? "宿主路由卸载释放 / 重挂 / 注册失败清理"
 
 echo "=== 9. Token 显示格式 ==="
 node tests/token-format.cjs >/dev/null 2>&1; chk $? "紧凑 Token 格式与显示调用点审计"

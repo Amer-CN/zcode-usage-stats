@@ -108,6 +108,7 @@ function makeRes() {
 function makeCtx(rejection) {
   const routes = new Map();
   const ctx = {
+    effect(acquire) { return acquire(); },
     webServer: { register(r) { routes.set(r.path, r); } },
     connection: { requestRejection() { return rejection; } },
     get(name) { return name === "profileContext" ? { name: "test", dir: PROFILE } : null; },
