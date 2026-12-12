@@ -107,7 +107,7 @@ async function run(name) {
     const entry = pathToFileURL(path.join(__dirname, '../lib/index.mjs')).href;
     const mod = await import(entry + '?scan-stability=' + name);
     const routes = new Map();
-    mod.apply({ webServer: { register(item) { routes.set(item.path, item); } }, connection: { requestRejection() { return undefined; } } });
+    mod.apply({ effect(acquire) { return acquire(); }, webServer: { register(item) { routes.set(item.path, item); } }, connection: { requestRejection() { return undefined; } } });
     route = routes.get('/api/usage-stats');
     assert.ok(route);
   }
