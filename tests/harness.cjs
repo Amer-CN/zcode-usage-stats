@@ -14,7 +14,7 @@ const HEIGHT = Number(process.env.H || 900);
 const THEME = process.env.THEME || 'dark';
 const RANGE_STORAGE_KEY = 'zcode-usage-stats:range:v1';
 
-function storeOf(t) { let s = STORES.get(t); if (!s) { s = { slots: [], effects: [] }; STORES.set(t, s); } return s; }
+function storeOf(t) { let s = STORES.get(t); if (!s) { s = { slots: [], layoutEffects: [], effects: [] }; STORES.set(t, s); } return s; }
 function makeReact() {
   const element = (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity) });
   const cur = { s: null, idx: 0 };
@@ -33,6 +33,7 @@ function makeReact() {
     useMemo(fn) { cur.idx++; return fn(); },
     useCallback(fn) { cur.idx++; return fn; },
     useRef(init) { const i = cur.idx++, s = cur.s; if (!s.slots[i]) s.slots[i] = { v: { current: init } }; return s.slots[i].v; },
+    useLayoutEffect(fn) { cur.idx++; cur.s.layoutEffects.push(fn); },
     useEffect(fn) { cur.idx++; cur.s.effects.push(fn); },
     __cur: cur,
   };
@@ -149,7 +150,8 @@ function ser(node, out, react) {
   if (typeof node === 'string' || typeof node === 'number') { out.push(String(node)); return; }
   if (typeof node.type === 'function') {
     const ps = react.__cur.s, pi = react.__cur.idx;
-    react.__cur.s = storeOf(node.type); react.__cur.idx = 0; react.__cur.s.effects = [];
+    react.__cur.s = storeOf(node.type); react.__cur.idx = 0;
+    react.__cur.s.layoutEffects = []; react.__cur.s.effects = [];
     const r = node.type({ ...node.props, children: node.children });
     react.__cur.s = ps; react.__cur.idx = pi;
     ser(r, out, react); return;
@@ -184,11 +186,15 @@ function ser(node, out, react) {
     const ps = react.__cur.s; react.__cur.s = storeOf(View); react.__cur.idx = 0;
     ser(View({}), html, react);
     react.__cur.s = ps;
-    const fx = [];
-    for (const s of STORES.values()) { fx.push(...s.effects); s.effects = []; }
+    const layout = [], fx = [];
+    for (const s of STORES.values()) {
+      layout.push(...s.layoutEffects); s.layoutEffects = [];
+      fx.push(...s.effects); s.effects = [];
+    }
+    layout.forEach((f) => f());
     fx.forEach((f) => f());
     await new Promise((r) => setTimeout(r, 40));
-    if (!DIRTY && fx.length === 0) break;
+    if (!DIRTY && layout.length === 0 && fx.length === 0) break;
   }
   const css = fs.readFileSync(path.join(ROOT, 'build', 'panel.css'), 'utf8');
   const bodyAttr = THEME === 'dark' ? ' data-ds-dark-theme=""' : '';

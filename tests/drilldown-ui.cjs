@@ -311,6 +311,35 @@ test("testCacheHitShowsDashWhenPromptTokensAreZero", async () => {
 });
 
 // ── Task 2：DSH 标题、ID 复制与独立明细展开 ──────────────────
+for (const [name, clipboardOptions] of [
+  ["ClipboardSuccess", {}],
+  ["FallbackWithoutClipboard", { clipboardAvailable: false }],
+  ["FallbackAfterRejection", { clipboardError: new Error("clipboard denied") }],
+]) {
+  // Catch moving the SessionName guard back to passive effects: the real button
+  // becomes interactive after layout commit, before its first passive setup.
+  test("testSessionName" + name + "BeforePassiveEffectsKeepsVisibleFeedback", async () => {
+    let clicked = false;
+    const h = createHarness({
+      ...clipboardOptions,
+      async onLayoutCommit(view) {
+        if (clicked) return;
+        const button = view.findByAria("复制会话 ID sess-2");
+        if (!button) return;
+        clicked = true;
+        const operation = button.props.onClick();
+        assert.equal(typeof operation.then, "function", "真实 onClick 保留 Promise");
+        await operation;
+      },
+    });
+    await h.mount();
+    assert.equal(clicked, true, "在会话名称第一次提交后立即复制");
+    assert.deepEqual(h.copiedText, ["sess-2"]);
+    assert.equal(h.textOf(h.findByClass("ust-sess-copied")), "已复制会话ID");
+    h.unmount();
+  });
+}
+
 test("testSessionNamePrefersDshTitleAndFallsBackToLabelOrId", async () => {
   const h = await boot();
   await openAlphaSessions(h);
@@ -1389,4 +1418,3 @@ test("testRankingMoreActionIsCompactWithoutChangingDetailPagination", async () =
   console.log("\n" + (TESTS.length - failed) + "/" + TESTS.length + " passed");
   process.exit(failed ? 1 : 0);
 })();
-

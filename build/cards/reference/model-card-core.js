@@ -218,7 +218,7 @@
     return t * t * (3 - 2 * t);
   };
   // White lines become opaque mask pixels; black fill stays transparent.
-  async function alphaUrl(context, canvas, image) {
+  async function alphaUrl(context, canvas, image, isLive) {
     for (let index = 0; index < image.data.length; index += 4) {
       image.data[index + 3] = image.data[index];
       image.data[index] = image.data[index + 1] = image.data[index + 2] = 255;
@@ -230,9 +230,10 @@
       if (value) resolve(value);
       else reject(new Error('Cannot encode reflectance mask'));
     }, 'image/png'));
+    if (!isLive()) throw new Error('Card material generation expired');
     return URL.createObjectURL(blob);
   }
-  async function reflectanceMasks(image, material) {
+  async function reflectanceMasks(image, material, isLive) {
     const width = 360;
     const height = Math.round(width * image.naturalHeight / image.naturalWidth);
     const canvas = document.createElement('canvas');
@@ -265,16 +266,19 @@
         gloss.data[index] = 255 * Math.min(1, glossColor * (.25 + .75 * smooth(.3, .85, value)) + white * .45) * keep;
       }
     }
-    const pearlUrl = await alphaUrl(context, canvas, pearl);
+    const pearlUrl = await alphaUrl(context, canvas, pearl, isLive);
     try {
-      return { pearl: pearlUrl, gloss: await alphaUrl(context, canvas, gloss) };
+      return { pearl: pearlUrl, gloss: await alphaUrl(context, canvas, gloss, isLive) };
     } catch (error) {
       URL.revokeObjectURL(pearlUrl);
       throw error;
     }
   }
   let maskGeneration = 0;
+  let materialsDisposed = false;
   const masksByModel = new Map();
+  const loadListeners = new Map();
+  const targetsByModel = new Map();
   const release = masks => { if (masks) Object.values(masks).forEach(url => URL.revokeObjectURL(url)); };
   function installMaterials() {
     const scope = document.documentElement;
@@ -298,11 +302,13 @@
       const material = materialOf(model);
       if (!material.art || !image) continue;
       const targets = groups.size === 1 ? [...roots, scope] : roots;
+      targetsByModel.set(model, targets);
+      const live = () => !materialsDisposed && generation === maskGeneration;
       const build = async () => {
-        if (generation !== maskGeneration) return;
+        if (!live()) return;
         try {
-          const masks = await reflectanceMasks(image, material);
-          if (generation !== maskGeneration) { release(masks); return; }
+          const masks = await reflectanceMasks(image, material, live);
+          if (!live()) { release(masks); return; }
           for (const target of targets) {
             target.style.setProperty('--map-pearl', `url("${masks.pearl}")`);
             target.style.setProperty('--map-gloss', `url("${masks.gloss}")`);
@@ -311,16 +317,35 @@
           release(masksByModel.get(model));
           masksByModel.set(model, masks);
         } catch (error) {
-          if (generation !== maskGeneration) return;
+          if (!live()) return;
           targets.forEach(target => { target.dataset.reflect = 'unavailable'; });
-          // 任何失败都要落一个终态，避免 reflect 永远为空；非跨域错误仍抛出以便暴露。
-          if (error.name !== 'SecurityError') throw error;
+          if (error.name !== 'SecurityError') console.error(error);
         }
       };
       if (image.complete && image.naturalWidth) build();
-      else image.addEventListener('load', build, { once: true });
+      else {
+        const onLoad = () => { loadListeners.delete(image); build(); };
+        loadListeners.set(image, onLoad);
+        image.addEventListener('load', onLoad, { once: true });
+      }
     }
   }
 
-  window.ModelCard = { TIERS, DEPTHS, tierOf, depthOf, materialOf, mountCard, applyTier, writeLight, installMaterials };
+  function disposeMaterials() {
+    if (materialsDisposed) return;
+    materialsDisposed = true;
+    maskGeneration++;
+    loadListeners.forEach((callback, image) => image.removeEventListener('load', callback));
+    loadListeners.clear();
+    masksByModel.forEach(release);
+    masksByModel.clear();
+    targetsByModel.forEach(targets => targets.forEach(target => {
+      delete target.dataset.reflect;
+      target.style.removeProperty('--map-pearl');
+      target.style.removeProperty('--map-gloss');
+    }));
+    targetsByModel.clear();
+  }
+
+  window.ModelCard = { TIERS, DEPTHS, tierOf, depthOf, materialOf, mountCard, applyTier, writeLight, installMaterials, disposeMaterials };
 })();

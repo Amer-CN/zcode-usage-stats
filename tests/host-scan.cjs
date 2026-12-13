@@ -286,7 +286,8 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
   assert.equal(stateAfterDelete.schema, 4, "状态是 schema 4");
   assert.equal(stateAfterDelete.sessions["id:session-bbb"].m, 1, "已删除会话的贡献留在账本里");
   assert.deepEqual(stateAfterDelete.sessions["id:session-bbb"].u[DAY]["model-b"], [20, 10, 4, 2]);
-  assert.equal(stateAfterDelete.sessions["id:session-bbb"].sourcePath, f2moved, "sourcePath 指向最后一份真实文件");
+  assert.equal(stateAfterDelete.sessions["id:session-bbb"].sourcePath, f2copy,
+    "同版本/大小/mtime 下保留 path 排序领先的历史 canonical 来源证据，移动到较后路径不替换它");
   assert.deepEqual(Object.keys(stateAfterDelete.sources), [f1], "只清掉已消失的源索引");
   assert.equal(stateAfterDelete.sessions["path:" + path.join(S2, "session.v3.jsonl.zstd").replace(/\\/g, "/")], undefined,
     "按 id 记账，不残留按路径的重复键");

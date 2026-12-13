@@ -186,7 +186,7 @@
     if(!previous)return null;
     previous.unit.card.classList.remove('dragging');
     if(previous.unit.card.hasPointerCapture(previous.id))previous.unit.card.releasePointerCapture(previous.id);
-    if(previous.committed)previous.unit.suppressUntil=performance.now()+400;
+    if(previous.type==='touch'&&previous.moved)previous.unit.suppressUntil=performance.now()+400;
     return previous;
   }
   function activeState(){

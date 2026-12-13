@@ -28,13 +28,13 @@
 
 独立审阅完整范围 `5966826..d04a16b`，未报告 Critical 或 Important 项；审阅者复跑了三个新增回归与 host-scan、atomic-write、cards-host、model-mapping-host，均通过。没有新增阻塞修复。
 
-保留 1 项 Minor：`UpdateBar` 的 mounted ref 初值为 false，若复制事件及其 Promise 完成早于首次被动 effect，复制本身可以完成，但反馈可能不更新。当前 VM 测试在点击前运行 effect，未覆盖该极短时序。按本轮执行约定将其记录为待办，未顺手增加修复；不将本分支描述为零已知问题。
+当时保留 1 项 Minor：`UpdateBar` 的 mounted ref 初值为 false，若复制事件及其 Promise 完成早于首次被动 effect，复制本身可以完成，但反馈可能不更新。当时 VM 测试在点击前运行 effect，未覆盖该极短时序；按 A 范围约定未增加修复。2026-12-13 后续专项已补齐提交期回归及最小修复，见[专项验证](stability-completion-verification.md)。
 
-复审未对下列三组作结论，继续遵循用户批准的 A 范围：
+当时复审未对下列三组作结论，以下记录 A 范围的历史边界；后续实现、复审和运行状态统一见[专项验证](stability-completion-verification.md)：
 
-- 快照/账本恢复协议保持主线现状：避免未审查的持久化迁移；相应崩溃恢复风险仍待独立故障注入审查。
-- ID-less 历史身份保持既有迁移口径：本轮不决定歧义记录保留/折叠，相关统计歧义尚未解决。
-- 卡面 dispose/ownership 等保持主线现状：不混入材质、触摸或动画变更；旧审计指出的生命周期问题留待专门处理。
+- 快照/账本恢复协议未在 A 范围修改，避免引入未审查的持久化迁移。
+- ID-less 历史身份未在 A 范围修改，当时尚未决定歧义记录的保留或折叠。
+- 卡面 dispose/ownership 等未在 A 范围修改，材质、触摸和动画交由后续专项处理。
 
 ## 未验证与后续待审
 

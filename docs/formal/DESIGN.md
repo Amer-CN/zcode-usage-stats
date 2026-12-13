@@ -1,6 +1,6 @@
 # zcode-usage-stats：隐式状态机审计与 TLA+ 验证设计
 
-状态：模块化边界与验证设计已获用户确认（2026-12-07）；实施计划正在等待用户审阅。
+状态：本文保留 2026-12-07 的历史审计设计。独立审计实现保留在 `review/tla-state-audit`，不作为现役代码已经完成 TLC 验证的证明。随后选择性修复的证据见 [A 范围验收](../tla-stability-verification.md)及[四项稳定性专项](../stability-completion-verification.md)；以各报告的实际执行结果和边界为准。
 
 ## 目标与证明边界
 
