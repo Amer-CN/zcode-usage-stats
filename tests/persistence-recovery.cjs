@@ -9,7 +9,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { syncBuiltinESMExports } = require('node:module');
 const { spawnSync } = require('node:child_process');
-const CASES = ['state-write', 'state-rename', 'snapshot-write', 'snapshot-rename', 'both-fail', 'post-marker-write', 'post-marker-rename', 'state-behind', 'state-ahead', 'markerless-equal', 'markerless-order', 'markerless-keyless', 'markerless-anonymous', 'markerless-time', 'markerless-numeric', 'markerless-legacy-missing', 'markerless-conflict', 'markerless-empty-conflict', 'only-ledger', 'only-snapshot', 'full-empty-legacy', 'v3-legacy-only', 'rebuild-timeout', 'checkpoint-timeout', 'canonical-high-delete-low', 'canonical-same-path-revision'];
+const CASES = ['state-write', 'state-rename', 'snapshot-write', 'snapshot-rename', 'both-fail', 'post-marker-write', 'post-marker-rename', 'state-behind', 'state-ahead', 'markerless-equal', 'markerless-order', 'markerless-keyless', 'markerless-anonymous', 'markerless-time', 'markerless-numeric', 'markerless-bucket-length', 'markerless-count-saturation', 'markerless-legacy-missing', 'markerless-conflict', 'markerless-empty-conflict', 'only-ledger', 'only-snapshot', 'full-empty-legacy', 'v3-legacy-only', 'v3-legacy-only-markerless', 'v3-markerless-cache-conflict', 'migration-state-write-retry', 'migration-state-rename-retry', 'migration-snapshot-write-retry', 'migration-snapshot-rename-retry', 'rebuild-timeout', 'checkpoint-timeout', 'canonical-high-delete-low', 'canonical-snapshot-state-missing', 'canonical-snapshot-state-mismatch', 'canonical-snapshot-legacy-ver', 'canonical-same-version-size', 'canonical-same-version-mtime', 'canonical-fractional-mtime', 'canonical-same-version-path', 'canonical-same-path-revision'];
 if (!process.argv[2]) {
   let failed = 0;
   for (const name of CASES) {
@@ -92,17 +92,61 @@ async function run(name) {
       } finally { pendingIO--; }
     };
     syncBuiltinESMExports();
-    if (name === 'canonical-high-delete-low') {
-      const high = path.join(sessions, 'z-project', 'high-session', 'session.v4.jsonl');
-      const low = path.join(sessions, 'a-project', 'low-session', 'session.v3.jsonl');
+    if (name.startsWith('canonical-') && name !== 'canonical-same-path-revision') {
+      const restoresSnapshot = name.startsWith('canonical-snapshot-');
+      const sameVersion = name !== 'canonical-high-delete-low' && !restoresSnapshot;
+      const pathOrderWinner = name === 'canonical-same-version-path';
+      const highProject = pathOrderWinner ? 'a-project' : 'z-project';
+      const lowProject = pathOrderWinner ? 'z-project' : 'a-project';
+      const high = path.join(sessions, highProject, 'high-session', 'session.v4.jsonl');
+      const low = path.join(sessions, lowProject, 'low-session', 'session.v3.jsonl');
       fs.mkdirSync(path.dirname(high), { recursive: true }); fs.mkdirSync(path.dirname(low), { recursive: true });
-      const content = (ver, total) => JSON.stringify({ type: 'session', version: ver, id: 'shared-canonical', createdAt: 1761958800000, cwd: '/synthetic/project' }) + '\n' + JSON.stringify({ type: 'assistant/message', time: 1761958860000, data: { model: 'fixture', usage: { inputTokens: total, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 } } }) + '\n';
-      fs.writeFileSync(high, content(4, 23)); fs.writeFileSync(low, content(3, 11));
-      const canonicalHost = await start();
+      const content = (ver, total, padding = '') => JSON.stringify({ type: 'session', version: ver, id: 'shared-canonical', createdAt: 1761958800000, cwd: '/synthetic/project', padding }) + '\n' + JSON.stringify({ type: 'assistant/message', time: 1761958860000, data: { model: 'fixture', usage: { inputTokens: total, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 } } }) + '\n';
+      const highVer = 4, lowVer = sameVersion ? 4 : 3;
+      const highPadding = name === 'canonical-same-version-size' ? 'x'.repeat(100) : '';
+      fs.writeFileSync(high, content(highVer, 23, highPadding)); fs.writeFileSync(low, content(lowVer, 11));
+      if (name === 'canonical-same-version-mtime') {
+        fs.utimesSync(low, new Date(1700000000000), new Date(1700000000000));
+        fs.utimesSync(high, new Date(1800000000000), new Date(1800000000000));
+      }
+      if (name === 'canonical-fractional-mtime') {
+        fs.utimesSync(low, 1750000000, 1750000000.0000992);
+        fs.utimesSync(high, 1750000000, 1750000000.0008992);
+        const lowMtime = fs.statSync(low).mtimeMs, highMtime = fs.statSync(high).mtimeMs;
+        assert.ok(highMtime > lowMtime, 'fixture preserves distinct sub-millisecond mtime values');
+        assert.equal(Math.floor(highMtime), Math.floor(lowMtime), 'fixture reproduces the same floored source revision');
+      }
+      if (name === 'canonical-same-version-path') {
+        const sameTime = new Date(1750000000000); fs.utimesSync(low, sameTime, sameTime); fs.utimesSync(high, sameTime, sameTime);
+      }
+      let canonicalHost = await start();
       assert.equal((await canonicalHost.complete()).grandTotal, 23);
+      if (restoresSnapshot) {
+        if (name === 'canonical-snapshot-legacy-ver') {
+          const legacySnapshot = json(snapshotPath); delete legacySnapshot.recoverySources; save(snapshotPath, legacySnapshot);
+          fs.unlinkSync(statePath);
+        } else if (name === 'canonical-snapshot-state-missing') fs.unlinkSync(statePath);
+        else {
+          const staleState = json(statePath);
+          staleState.sessions['id:shared-canonical'].u['2025-11-01'].fixture[0] = 1;
+          staleState.ledgerGeneration = 'stale-generation';
+          save(statePath, staleState);
+        }
+        canonicalHost = await start();
+        assert.equal((await canonicalHost.complete('')).grandTotal, 23, 'snapshot recovery retains the selected contribution');
+        const recoveredSnapshot = json(snapshotPath);
+        assert.equal(recoveredSnapshot.sessions[0].sourcePath, undefined, 'public session rows do not expose source paths');
+        if (name !== 'canonical-snapshot-legacy-ver') {
+          assert.equal(recoveredSnapshot.recoverySources['id:shared-canonical'].path, high, 'private recovery metadata retains canonical source path');
+          assert.equal(json(statePath).sessions['id:shared-canonical'].canonicalSource.path, high, 'state recovery restores canonical source evidence');
+        } else {
+          assert.equal(json(statePath).sessions['id:shared-canonical'].ver, 4, 'legacy snapshot still restores known higher version evidence');
+        }
+      }
       fs.unlinkSync(high);
-      assert.equal((await canonicalHost.complete()).grandTotal, 23, 'deleting the high version must retain its contribution as historical canonical evidence');
-      assert.equal((await canonicalHost.complete()).grandTotal, 23, 'repeated refresh cannot downgrade to old lower-version copy');
+      assert.equal((await canonicalHost.complete()).grandTotal, 23, 'deleting a canonical winner must retain its contribution when ranked by version, size, mtime, or path');
+      assert.equal((await canonicalHost.complete()).grandTotal, 23, 'repeated refresh cannot downgrade to a lower-ranked copy');
+      console.log('  ok ' + name);
       return;
     }
     writeSession(name === 'canonical-same-path-revision' ? 30 : 10);
@@ -115,6 +159,35 @@ async function run(name) {
     }
     assert.equal(first.grandTotal, 10);
     const baselineState = bytes(statePath), baselineSnapshot = bytes(snapshotPath);
+    if (name.startsWith('migration-') && name.endsWith('-retry')) {
+      fs.unlinkSync(snapshotPath);
+      const cacheV3 = { ok: true, schemaVersion: 3, generatedAt: Date.now(), grandTotal: 25, sessionCount: 1, messageCount: 1,
+        days: [{ date: '2025-11-01', turns: 1, byModel: [{ model: 'fixture', input: 25, output: 0, cacheRead: 0, cacheWrite: 0 }] }] };
+      save(path.join(cache, 'usage-stats-cache.json'), cacheV3);
+      save(statePath, { schema: 3, files: {} });
+      host = await start();
+      const legacy = await host.complete(''); assert.equal(legacy.grandTotal, 25);
+      const boundary = name.includes('state') ? (name.includes('rename') ? 'rename' : 'writeFile') : (name.includes('rename') ? 'rename' : 'writeFile');
+      const targetFile = name.includes('state') ? statePath : snapshotPath;
+      let failedOnce = true;
+      fault = (key, target) => { if (failedOnce && key === boundary && target === targetFile) { failedOnce = false; return true; } return false; };
+      const attempted = await host.complete();
+      assert.equal(attempted.grandTotal, 25, 'failed migration keeps the legacy-only published total');
+      assert.equal(attempted.partial, true);
+      if (name.includes('state')) assert.equal(json(statePath).schema, 3, 'failed candidate write leaves migration input untouched');
+      else assert.equal(json(statePath).legacy.u['2025-11-01'].fixture[0], 15, 'written state candidate retains migration residual');
+      fault = null;
+      const retried = await host.complete();
+      assert.equal(retried.grandTotal, 25, 'same-process retry must retain the residual after persistence failure');
+      assert.equal(retried.partial, false);
+      assert.equal(json(snapshotPath).snapshotKind, 'full');
+      fs.unlinkSync(file);
+      for (let i = 0; i < 2; i++) {
+        host = await start(); assert.equal((await host.complete()).grandTotal, 25, 'migration retry remains durable after source deletion and restart');
+      }
+      console.log('  ok ' + name);
+      return;
+    }
     if (['state-write', 'state-rename', 'snapshot-write', 'snapshot-rename', 'both-fail', 'post-marker-write', 'post-marker-rename'].includes(name)) {
       writeSession(25);
       let stateWrites = 0;
@@ -181,6 +254,17 @@ async function run(name) {
         const entry = old.state.sessions['id:recovery-id']; entry.m = '1'; entry.u['2025-11-01'].fixture[0] = '10';
         entry.h['2025-11-01']['9'].fixture[0] = '10'; old.state.legacy.messageCount = '0'; save(statePath, old.state);
       }
+      if (name === 'markerless-bucket-length') {
+        old.state.sessions['id:recovery-id'].u['2025-11-01'].fixture = [10];
+        old.state.sessions['id:recovery-id'].h['2025-11-01']['9'].fixture = [10]; save(statePath, old.state);
+      }
+      if (name === 'markerless-count-saturation') {
+        old.state.sessions['id:recovery-id'].u['2025-11-01'].fixture[0] = 1e20;
+        old.state.legacy.messageCount = 1e20;
+        old.snapshot.sessions[0].u['2025-11-01'].fixture[0] = Number.MAX_SAFE_INTEGER;
+        old.snapshot.legacy.messageCount = Number.MAX_SAFE_INTEGER;
+        save(statePath, old.state); save(snapshotPath, old.snapshot);
+      }
       if (name === 'markerless-legacy-missing') {
         old.state.legacy = {}; save(statePath, old.state);
       }
@@ -209,7 +293,7 @@ async function run(name) {
         assert.equal(upgrade.status, 409); assert.equal(upgrade.json.error, 'recovery-conflict');
         assert.equal(fs.existsSync(path.join(cache, 'usage-stats-cards.json')), false);
       } else {
-        const expected = name === 'markerless-order' ? 20 : 10;
+        const expected = name === 'markerless-order' ? 20 : name === 'markerless-count-saturation' ? Number.MAX_SAFE_INTEGER : 10;
         assert.equal((await host.complete()).grandTotal, expected, 'normalized equivalent files can refresh');
         assert.equal(json(statePath).ledgerComplete, true);
         assert.equal(json(statePath).ledgerGeneration, json(snapshotPath).generation);
@@ -225,12 +309,32 @@ async function run(name) {
       save(snapshotPath, snapshot); fs.unlinkSync(statePath); fs.unlinkSync(file);
       host = await start(); assert.equal((await host.complete()).grandTotal, 10, 'full empty sessions restores legacy ledger, not migration');
       assert.equal(json(statePath).legacy.u['2025-11-01'].fixture[0], 10);
-    } else if (name === 'v3-legacy-only') {
-      const snapshot = json(snapshotPath); snapshot.snapshotKind = 'legacy-only'; snapshot.sessions = [];
+    } else if (name === 'v3-markerless-cache-conflict') {
+      const snapshot = json(snapshotPath); snapshot.sessions = [];
       snapshot.legacy = { u: { '2025-11-01': { fixture: [10, 0, 0, 0] } }, t: {}, messageCount: 1, sessionCount: 1 };
+      delete snapshot.snapshotKind; delete snapshot.ledgerGeneration;
       save(snapshotPath, snapshot); save(statePath, { schema: 3, files: {} });
-      save(path.join(cache, 'usage-stats-cache.json'), { ...snapshot.summary, schemaVersion: 3 });
-      host = await start(); const migrated = await host.complete(); assert.equal(migrated.grandTotal, 10, 'v3 plus legacy-only migrates, never double counts');
+      save(path.join(cache, 'usage-stats-cache.json'), { ok: true, schemaVersion: 3, generatedAt: Date.now(), grandTotal: 25,
+        sessionCount: 1, messageCount: 1, days: [{ date: '2025-11-01', turns: 1,
+          byModel: [{ model: 'fixture', input: 25, output: 0, cacheRead: 0, cacheWrite: 0 }] }] });
+      const oldState = bytes(statePath), oldSnapshot = bytes(snapshotPath);
+      host = await start();
+      const guarded = await host.complete(''); assert.equal(guarded.grandTotal, 10);
+      assert.equal(guarded.partial, true); assert.match(guarded.warnings.join('\\n'), /冲突/);
+      const refreshed = await host.complete('?refresh=1'); assert.equal(refreshed.grandTotal, 10);
+      assert.equal(bytes(statePath), oldState); assert.equal(bytes(snapshotPath), oldSnapshot);
+    } else if (name === 'v3-legacy-only' || name === 'v3-legacy-only-markerless') {
+      fs.unlinkSync(snapshotPath);
+      save(statePath, { schema: 3, files: {} });
+      const cacheV3 = { ok: true, schemaVersion: 3, generatedAt: Date.now(), grandTotal: 25, sessionCount: 1, messageCount: 1,
+        days: [{ date: '2025-11-01', turns: 1, byModel: [{ model: 'fixture', input: 25, output: 0, cacheRead: 0, cacheWrite: 0 }] }] };
+      save(path.join(cache, 'usage-stats-cache.json'), cacheV3);
+      host = await start(); assert.equal((await host.complete('')).grandTotal, 25);
+      if (name === 'v3-legacy-only-markerless') {
+        const oldSnapshot = json(snapshotPath); delete oldSnapshot.snapshotKind; delete oldSnapshot.ledgerGeneration; save(snapshotPath, oldSnapshot);
+        host = await start(); assert.equal((await host.complete('')).grandTotal, 25);
+      }
+      const migrated = await host.complete(); assert.equal(migrated.grandTotal, 25, 'v3 migration keeps the 15-token residual when live source contributes 10');
       assert.equal(migrated.partial, false); assert.equal(json(snapshotPath).snapshotKind, 'full');
     } else if (name === 'checkpoint-timeout') {
       process.env.USAGE_STATS_SCAN_TIMEOUT_MS = '5000';
