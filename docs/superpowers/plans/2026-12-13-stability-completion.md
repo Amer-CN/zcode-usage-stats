@@ -34,22 +34,22 @@
 
 **Interfaces:** 消费现有copySeq/mounted与copyText；保留onClick Promise和可见反馈，不改变复制内容或按钮文案。用layout effect或等价提交机制在可交互前设live、卸载时立刻失效。
 
-- [ ] 写并运行提交后passive effect前clipboard成功/失败/fallback回归，确认旧实现丢反馈而RED；覆盖卸载后完成、StrictMode cleanup/replay和乱序。
-- [ ] 最小修复真实组件的生命周期guard；同类SessionName证实后按同原则处理，不修改其它UI。
-- [ ] 运行node tests/update-bar-copy.cjs与node tests/drilldown-ui.cjs，记录GREEN和边界；把未生成客户端明确交整合者。
+- [x] 写并运行提交后passive effect前clipboard成功/失败/fallback回归，确认旧实现丢反馈而RED；覆盖卸载后完成、StrictMode cleanup/replay和乱序。
+- [x] 最小修复真实组件的生命周期guard；同类SessionName证实后按同原则处理，不修改其它UI。
+- [x] 运行node tests/update-bar-copy.cjs与node tests/drilldown-ui.cjs，记录GREEN和边界；把未生成客户端明确交整合者。e11c877，15/15及53/53，独立复审通过。
 
 ### Task 2: 账本提交恢复与canonical保留
 
-**Files:** Modify lib/index.mjs；Create lib/recovery-core.mjs（如需要纯恢复决策）；Create tests/persistence-recovery.cjs、tests/canonical-retention.cjs；必要时只改tests/host-scan.cjs中因确定协议改变的期待值。
+**Files:** Modify lib/index.mjs；Create lib/recovery-core.mjs（如需要纯恢复决策）；Create tests/persistence-recovery.cjs、tests/canonical-retention.cjs；必要时只改tests/host-scan.cjs中因确定协议改变的期待值。复审授权增加lib/usage-core.mjs中stateFromSnapshot恢复来源证据的必要目标修改，不改身份helper或迁移口径，不公开扫描内部路径。
 
 **Interfaces:** 现有stateFromSnapshot(snapshot)来自usage-core，scan返回新state后须显式赋予提交元信息，不依赖pure scan函数保留标记。Task3产出`identityWarningsOf(state): string[]`，最终在snapshotOf中与现有warnings合并。现有鉴权/ctx.effect注册不变。Task3先于本任务完成；任务2独占`lib/index.mjs`和host测试范围。
 
-- [ ] 临时home/cache+真实apply/handlers先复现state写失败→snapshot成功→删源→重启→刷新回退，以及有效markerless冲突。所有patch在finally恢复，子进程隔离全局builtin注入。
-- [ ] 固定state候选原子成功才写snapshot；snapshot成功才publish；保留dirty/可观察失败；用ledgerGeneration/snapshotGeneration/ledgerComplete或等价明确标记表示关系。snapshotKind明确full/legacy-only。
-- [ ] 旧内容规范化一致则可建立标记；两个有效旧文件实际贡献冲突、关系不明则保留原件、显示旧snapshot并partial/warning、禁止普通/强制刷新覆盖和依赖资格的升级。无snapshot且完整ledger可重建；重建失败后的timeout不能覆盖唯一完整ledger。
-- [ ] 对两种write失败次序、rename失败、二次重启、删源后刷新、full空行legacy、legacy-only v3、markerless一致/冲突/对象顺序/缺key、仅单文件有效写行为测试。
-- [ ] 先复现高ver canonical删除后第二次刷新降量，再把保留记录作为有来源证据的历史候选；同一路径实际修订仍更新，same ID不相加，不按token max。
-- [ ] 运行新聚焦测试、node tests/host-scan.cjs、node tests/scan-stability.cjs和node tests/atomic-write.cjs，记录RED/GREEN。生产启动恢复步骤由正常重启触发，本次不操作真实用户文件。
+- [x] 临时home/cache+真实apply/handlers先复现state写失败→snapshot成功→删源→重启→刷新回退，以及有效markerless冲突。所有patch在finally恢复，子进程隔离全局builtin注入。
+- [x] 固定state候选原子成功才写snapshot；snapshot成功才publish；保留dirty/可观察失败；用ledgerGeneration/snapshotGeneration/ledgerComplete明确标记关系，snapshotKind区分full/legacy-only。
+- [x] 旧贡献规范化一致则建立标记，实际冲突保留原件并保护；唯一完整ledger与恢复失败后的timeout、跨5秒checkpoint均覆盖。
+- [x] 覆盖write/rename双向故障、迁移失败重试、二次重启、删源、full空行legacy、旧无kind/v3缓存证据、markerless等价与冲突和单文件恢复。
+- [x] canonical按完整版本/大小/精确mtime/path保留历史，私有证据跨快照恢复；合法同路径修订允许下降，不按token max或副本相加。
+- [x] 最终41/41持久化、9/9canonical、host-scan、scan-stability7/7、atomic-write、usage-core25及legacy12通过，独立复核全部关闭。提交6aa6520及f39c993；未操作真实用户文件。
 
 ### Task 3: 无ID旧记录迁移与披露
 
@@ -59,10 +59,10 @@
 
 本任务先于Task2执行，避免两名实现者同时修改宿主与迁移接口。
 
-- [ ] 写1旧→1live、2旧→1live、1旧→2不同ID、1旧→2同ID副本、无时间、同稳定ID、同路径ID补全回归；期待用手算数字，先记录旧实现丢旧贡献的RED。
-- [ ] 删除时间戳折叠；保持path键独立及id/cwd诚实为空，保留stable ID canonical和同路径重映射；旧聚合残差不重复消费。
-- [ ] 实现identityWarningsOf，覆盖有/无稳定ID数据及无贡献空行；不把内部路径泄露到公开warning。
-- [ ] 运行node tests/usage-core.cjs及新聚焦测试，记录GREEN；向宿主实施者发送helper接口完成通知。
+- [x] 写1旧→1live、2旧→1live、1旧→2不同ID、1旧→2同ID副本、无时间、同稳定ID、同路径ID补全回归；期待用手算数字，先记录旧实现丢旧贡献的RED。
+- [x] 删除时间戳折叠；保持path键独立及id/cwd诚实为空，保留stable ID canonical和同路径重映射；旧聚合残差不重复消费。
+- [x] 实现identityWarningsOf，覆盖有/无稳定ID数据及无贡献空行；不把内部路径泄露到公开warning。
+- [x] 运行node tests/usage-core.cjs及新聚焦测试，记录GREEN；向宿主实施者发送helper接口完成通知。692078f，12/12及25/25，独立复审通过。
 
 ### Task 4: 卡册材质销毁、触摸和动画回调
 
@@ -70,11 +70,11 @@
 
 **Interfaces:** 每挂载独立materials Map/Blob；ModelCard导出生产销毁入口disposeMaterials()，runtime.destroy()调用；不依赖全局共享owner。保留当前6px/1.2方向阈值、400ms兼容click抑制窗口和returnGeneration护栏。
 
-- [ ] 对真实runtime/core控制toBlob与load完成：destroy后resolve/reject不能写style/dataset，迟到URL释放，destroy重复不影响存活兄弟。先观察旧实现RED。
-- [ ] 增加每实例disposer和存活/代次检查，清未触发load listener和本实例mask；destroy幂等，避免晚到reject变成unhandled。
-- [ ] 执行真实comparison的down→move(dx4,dy10)→up→click，先RED，再抑制moved&&!committed的兼容click；tap一次切换、水平拖动、cancel、mouse/keyboard仍正常。
-- [ ] 控制WAAPI finished与resize：旧return完成晚于新return不提前close；动画中destroy无后续DOM写。保留已有guard，不重写动画或视觉。
-- [ ] 运行新增聚焦回归及既有card-runtime-lifecycle；不执行buildCards/assemble/浏览器shell启动。浏览器/真机未执行时明确边界。
+- [x] 对真实runtime/core控制toBlob与load完成：destroy后resolve/reject不能写style/dataset，迟到URL释放，destroy重复不影响存活兄弟。先观察旧实现RED。
+- [x] 增加每实例disposer和存活/代次检查，清未触发load listener和本实例mask；destroy幂等，避免晚到reject变成unhandled。
+- [x] 执行真实comparison的down→move(dx4,dy10)→up→click，先RED，再抑制moved&&!committed的兼容click；tap一次切换、水平拖动、cancel、mouse/keyboard仍正常。
+- [x] 控制WAAPI finished与resize：旧return完成晚于新return不提前close；动画中destroy无后续DOM写。保留已有guard，不重写动画或视觉。
+- [x] 运行新增聚焦回归及既有card-runtime-lifecycle；实施者不执行buildCards/assemble/浏览器shell启动。21e64fe及789faa4，21/21聚焦通过；独立复审及诊断补修复核通过。真实浏览器另由整合验收记录，真机未验收。
 
 ### Task 5: 统一产物、门禁、复审与归档
 
@@ -82,8 +82,8 @@
 
 **Interfaces:** 消费四项已审差异，统一生成产物，禁止其它实施者同时assemble。新测试接入普通门禁，正式宿主强制兼容不被SKIP_BROWSER绕过。
 
-- [ ] 独立逐模块复审，修复确证问题；整合者检查范围，按构建清单同步引用文本/hash与产物，先检查后构建。
-- [ ] 执行新聚焦回归、host/core、npm test、卡面只读检查、生成/部署客户端一致性、完整DSH_COMPAT_REQUIRED=1验收；浏览器按现有可用正式工具核验变化，不假称实体触屏通过。
+- [x] 独立逐模块复审通过，全部确证问题补回归并关闭；整合者审查、同步两项清单hash及生成客户端，先检查后构建。
+- [x] 新专项及既有回归、npm test、两项只读产物检查通过；强制安装版完整验收54/54通过，正式Tabbit真实DOM受控验收通过；真机与TLC未验证。
 - [ ] 独立全分支审查并处理问题，保存执行证据；旧格式冲突保护提供备份/对账/明确选择权威源后恢复的文档步骤，不让后台自动猜。
 - [ ] 仅提交本轮文件，推送PR、合并和源码部署；重查main并行修改避免覆盖，记录宿主需用户正常重启加载。
 - [ ] 更新交接入口和四类待办状态，备份本轮分支/忽略产物后正常退休本轮工作树；最后timeline_pull确认无本轮剩余。
