@@ -119,3 +119,24 @@ test('local and window subscriptions in one mount are both cleaned', () => {
   assert.equal(callbacks, 0);
   assert.deepEqual(boundary.counts(), { adds: 2, removes: 2 });
 });
+
+test('destroy disposes only this mount materials and remains idempotent', () => {
+  let disposed = 0;
+  const source = runtimeSource.replace('  // __CARD_SOURCES__', `
+  window.ModelCard = {
+    materialOf: () => ({ serial: 'test', brand: 'test', nickname: 'test' }),
+    disposeMaterials() { recordDispose(); }
+  };
+`);
+  const document = { defaultView: { CSS: {}, devicePixelRatio: 1 }, createElement: () => ({
+    dataset: {}, children: [], appendChild(child) { this.children.push(child); child.parentNode = this; },
+    remove() {}, closest() { return null; }, querySelectorAll() { return []; },
+    querySelector() { return { setAttribute() {} }; }, getAnimations() { return []; },
+  }) };
+  const host = { ownerDocument: document, appendChild() {}, closest() { return null; } };
+  const context = vm.createContext({ recordDispose() { disposed++; } });
+  vm.runInContext(source, context);
+  const mounted = context.mountCollectibleCard(host, { family: 'gpt', tier: 'N', usage: '1万' });
+  mounted.destroy(); mounted.destroy();
+  assert.equal(disposed, 1, 'runtime destruction invokes the material disposer once');
+});

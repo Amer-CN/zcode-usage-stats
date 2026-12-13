@@ -24,6 +24,7 @@ function mountCollectibleCard(host, options) {
   const page = host.closest(".ust-page");
   const cleanups = [], timers = new Set(), frames = new Set(), blobs = new Set();
   let disposed = false;
+  let materialsDisposed = false;
   function listen(target) {
     return (type, callback, config) => {
       if (disposed) return;
@@ -108,7 +109,12 @@ function mountCollectibleCard(host, options) {
   }
   update(options);
   return { update, destroy() {
+    if (disposed) return;
     disposed = true;
+    if (!materialsDisposed) {
+      materialsDisposed = true;
+      window.ModelCard.disposeMaterials?.();
+    }
     root.dataset.live = "false";
     root.querySelectorAll(".card-controller").forEach((node) => node.vanillaTilt?.destroy());
     scope.getAnimations({ subtree: true }).forEach((animation) => animation.cancel());
