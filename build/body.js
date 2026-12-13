@@ -1086,7 +1086,7 @@ window.__ModuleLoader__.load({
 			const copySeq = react.useRef(0);
 			const id = row && typeof row.id === "string" ? row.id : "";
 			const display = row.title || row.label || id || "未知会话";
-			react.useEffect(() => {
+			react.useLayoutEffect(() => {
 				mounted.current = true;
 				return () => {
 					mounted.current = false;
@@ -1281,7 +1281,7 @@ window.__ModuleLoader__.load({
 		function UpdateBar({ info }) {
 			const [copied, setCopied] = react.useState(false);
 			const copySeq = react.useRef(0), mounted = react.useRef(false);
-			react.useEffect(() => {
+			react.useLayoutEffect(() => {
 				mounted.current = true;
 				return () => { mounted.current = false; copySeq.current += 1; };
 			}, []);

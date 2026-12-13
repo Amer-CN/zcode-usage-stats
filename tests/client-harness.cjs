@@ -161,6 +161,7 @@ class Renderer {
     this.activeStores = new Set();
     this.current = null;
     this.pending = [];
+    this.pendingLayout = [];
     this.dirty = false;
     this.unmounted = false;
     this.postUnmountStateUpdates = 0;
@@ -227,6 +228,10 @@ class Renderer {
       useEffect(fn, deps) {
         const inst = self.current, i = inst.idx++;
         self.pending.push({ store: inst.store, idx: i, fn, deps });
+      },
+      useLayoutEffect(fn, deps) {
+        const inst = self.current, i = inst.idx++;
+        self.pendingLayout.push({ store: inst.store, idx: i, fn, deps });
       },
     };
   }
@@ -321,6 +326,7 @@ class Renderer {
 
   build(View) {
     this.pending = [];
+    this.pendingLayout = [];
     this.activeStores = new Set();
     const tree = this.renderNode(this.react.createElement(View, {}), "root");
     this.cleanupUnmounted();
@@ -339,8 +345,16 @@ class Renderer {
   }
 
   commitEffects() {
-    const list = this.pending;
+    this.commitEffectList(this.pending);
     this.pending = [];
+  }
+
+  commitLayoutEffects() {
+    this.commitEffectList(this.pendingLayout);
+    this.pendingLayout = [];
+  }
+
+  commitEffectList(list) {
     for (const item of list) {
       const store = item.store;
       const slot = store.effects[item.idx] || (store.effects[item.idx] = { deps: undefined, cleanup: null, mounted: false });
@@ -661,6 +675,8 @@ function createHarness(options = {}) {
     for (let pass = 0; pass < maxPasses; pass++) {
       renderer.dirty = false;
       renderer.build(View);
+      renderer.commitLayoutEffects();
+      if (typeof options.onLayoutCommit === "function") await options.onLayoutCommit(self);
       renderer.commitEffects();
       await settle();
       if (!renderer.dirty) return self;
