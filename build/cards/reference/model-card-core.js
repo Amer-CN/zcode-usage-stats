@@ -319,6 +319,7 @@
         } catch (error) {
           if (!live()) return;
           targets.forEach(target => { target.dataset.reflect = 'unavailable'; });
+          if (error.name !== 'SecurityError') console.error(error);
         }
       };
       if (image.complete && image.naturalWidth) build();

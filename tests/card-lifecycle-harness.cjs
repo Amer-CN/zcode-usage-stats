@@ -5,8 +5,8 @@ const vm = require('node:vm');
 
 // Browser boundaries only: DOM tree/style/events, canvas encoding, WAAPI and clocks.
 // No gesture, material lifetime or animation completion decisions live here.
-function createBrowser({ imageComplete = true, reducedMotion = false } = {}) {
-  const writes = [], encodes = [], created = [], revoked = [], animations = [], observers = [];
+function createBrowser({ imageComplete = true, reducedMotion = false, canvasReadError = null } = {}) {
+  const writes = [], encodes = [], created = [], revoked = [], animations = [], observers = [], diagnostics = [];
   const frames = new Map(), timers = new Map();
   let serial = 0, now = 1000;
   function element(tagName = 'div') {
@@ -108,7 +108,7 @@ function createBrowser({ imageComplete = true, reducedMotion = false } = {}) {
     } });
     if (tagName === 'canvas') {
       node.getContext = () => ({ drawImage() {}, putImageData() {},
-        getImageData: () => ({ data: new Uint8ClampedArray(360 * 4) }),
+        getImageData: () => { if (canvasReadError) throw canvasReadError; return { data: new Uint8ClampedArray(360 * 4) }; },
         createImageData: (width, height) => ({ data: new Uint8ClampedArray(width * height * 4) }),
       });
       node.toBlob = (callback, type) => encodes.push({ callback, type });
@@ -147,7 +147,7 @@ function createBrowser({ imageComplete = true, reducedMotion = false } = {}) {
   const VanillaTilt = { init(card) { card.vanillaTilt = { updateCall: null, left: 0, top: 0, width: 340, height: 476,
     removeEventListeners() {}, updateElementPosition() {}, update() {}, destroy() { delete card.vanillaTilt; } }; } };
   ownerWindow.CardViewport = { flush() {} };
-  const context = vm.createContext({ Uint8ClampedArray, performance: { now: () => now },
+  const context = vm.createContext({ Uint8ClampedArray, console: { error: (...args) => diagnostics.push(args) }, performance: { now: () => now },
     Event: class { constructor(type) { this.type = type; } }, VanillaTilt,
     getComputedStyle: node => ({ transform: node.style.transform || 'none' }),
     DOMMatrix: class { constructor(value) { this.value = value; } scaleSelf() {} toString() { return this.value; } },
@@ -161,7 +161,7 @@ function createBrowser({ imageComplete = true, reducedMotion = false } = {}) {
     return { instance, scope, root, card: root.querySelector('.card-controller'), surface: root.parentNode, image: root.querySelector('.character') };
   }
   const emit = (target, type, props = {}) => { const event = { type, pointerType: 'touch', pointerId: 1, isPrimary: true, clientX: 0, clientY: 0, preventDefault() { this.defaultPrevented = true; }, ...props }; target.dispatchEvent(event); return event; };
-  return { mount, emit, writes, encodes, created, revoked, animations, observers, frames, timers,
+  return { mount, emit, writes, encodes, created, revoked, animations, observers, frames, timers, diagnostics,
     advance(ms) { now += ms; },
     flushFrames() { const pending = [...frames]; frames.clear(); for (const [, callback] of pending) callback(now += 16); },
   };

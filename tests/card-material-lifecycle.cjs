@@ -56,3 +56,29 @@ for (const destroyed of [false, true]) {
     else assert.equal(root.dataset.reflect, 'unavailable', 'mounted failure reaches terminal state');
   });
 }
+
+test('live material failures keep diagnostics except expected SecurityError and stale rejection', async () => {
+  const live = createBrowser();
+  const liveUnit = live.mount();
+  live.encodes.shift().callback(null);
+  await flush();
+  assert.equal(liveUnit.root.dataset.reflect, 'unavailable', 'ordinary encoding failure degrades the material');
+  assert.equal(live.diagnostics.length, 1, 'ordinary live failure remains diagnosable');
+  assert.equal(live.diagnostics[0][0].message, 'Cannot encode reflectance mask');
+
+  const securityError = new Error('cross-origin pixels'); securityError.name = 'SecurityError';
+  const security = createBrowser({ canvasReadError: securityError });
+  const securityUnit = security.mount();
+  await flush();
+  assert.equal(securityUnit.root.dataset.reflect, 'unavailable', 'SecurityError has the expected unavailable terminal state');
+  assert.equal(security.diagnostics.length, 0, 'expected cross-origin restriction is quiet');
+
+  const stale = createBrowser();
+  const staleUnit = stale.mount();
+  staleUnit.instance.destroy();
+  const writesAtDestroy = stale.writes.length;
+  stale.encodes.shift().callback(null);
+  await flush();
+  assert.equal(stale.diagnostics.length, 0, 'rejection after destroy is consumed without stale noise');
+  assert.equal(stale.writes.length, writesAtDestroy, 'stale rejection performs no post-destroy DOM writes');
+});
