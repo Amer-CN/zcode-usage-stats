@@ -90,7 +90,7 @@ test("导出齐全：Task 1 的纯函数接口 + Task 2 的账本/迁移接口 +
     "normalizeProjectKey", "usageForWindow", "selectCanonicalSource", "projectRows",
     // Task 2：稳定会话键、v3→v4 迁移、只清源索引的纯函数
     "sessionKeyFor", "sourceFallbackKey", "createSessionRecord", "emptyLegacy",
-    "migrateV3State", "pruneMissingSources",
+    "migrateV3State", "pruneMissingSources", "identityWarningsOf",
     // Task 3：明细分页、legacy 兜底、项目行排序、快照恢复账本
     "sessionPage", "legacyFromCache", "legacyUsageForWindow", "sortProjectRows",
     "stateFromSnapshot",
@@ -647,7 +647,7 @@ test("testMigrateV3StateAndCacheReconcilesWithoutDoubleCounting：迁移保留�
   assert.deepEqual(pathTie.sources.b, { rev: "rb", sessionKey: "id:session-tie" });
 });
 
-test("testMovedV3RowFoldsIntoLiveSessionByCreated：移动过的旧行按 createdAt 折进 live，不重复", () => {
+test("testAnonymousV3RowSurvivesMatchingCreated：同创建时间不证明匿名旧行与 live 是同一会话", () => {
   const created = 1_700_000_000_000;
   const oldPath = sessionPath("proj-old", "session.v3");
   const livePath = sessionPath("proj-new", "session.v4");
@@ -657,7 +657,7 @@ test("testMovedV3RowFoldsIntoLiveSessionByCreated：移动过的旧行按 create
     last: created + 5_000, created, ver: 4, id: "session-moved", cwd: liveCwd,
   };
   // 旧状态只有移动前那条路径的记录（没有 id/cwd，数字还停在旧扫描），
-  // live 在另一条路径上解析出同一个 createdAt 和 id —— 这是同一个会话被移动。
+  // live 在另一条路径上解析出同一个 createdAt 和 id，仍不能证明旧行与它是同一会话。
   const stateV3 = {
     schema: 3,
     files: {
@@ -671,11 +671,14 @@ test("testMovedV3RowFoldsIntoLiveSessionByCreated：移动过的旧行按 create
     { path: livePath, rev: "new-1", size: 200, mtimeMs: 1_000, parsed: liveParsed },
   ];
   const migrated = core.migrateV3State({ stateV3, cacheV3: null, liveSessions });
-  assert.deepEqual(Object.keys(migrated.sessions), ["id:session-moved"], "旧行折进 live，只剩一份贡献");
-  assert.deepEqual(migrated.sessions["id:session-moved"].u[MIG_DAY][MODEL], [8, 0, 0, 0], "贡献取 live 解析结果，不是旧行 + live");
+  assert.deepEqual(Object.keys(migrated.sessions).sort(), [core.sourceFallbackKey(oldPath), "id:session-moved"].sort(),
+    "匿名旧行与不同路径 live 分别保留");
+  assert.deepEqual(migrated.sessions["id:session-moved"].u[MIG_DAY][MODEL], [8, 0, 0, 0], "live 贡献保持原样");
   assert.equal(migrated.sessions["id:session-moved"].m, 2);
   assert.equal(migrated.sessions["id:session-moved"].sourcePath, livePath);
-  assert.equal(migrated.sessions[core.sourceFallbackKey(oldPath)], undefined, "回退行必须消失");
+  assert.deepEqual(migrated.sessions[core.sourceFallbackKey(oldPath)].u[MIG_DAY][MODEL], [5, 0, 0, 0], "旧贡献不凭时间删除");
+  assert.equal(migrated.sessions[core.sourceFallbackKey(oldPath)].id, null);
+  assert.equal(migrated.sessions[core.sourceFallbackKey(oldPath)].cwd, null);
   assert.deepEqual(Object.keys(migrated.sources), [livePath], "源索引只引用 live 路径");
 
   // 没有 live 对应（归档/永久删除）：数字贡献照旧保留，身份诚实不可用
